@@ -1,0 +1,10 @@
+REVOKE ALL ON FUNCTION public.has_role(UUID, public.app_role) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.has_role(UUID, public.app_role) TO authenticated;
+REVOKE ALL ON FUNCTION public.is_manager(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.is_manager(UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public.is_admin(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.is_admin(UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public.claim_initial_role() FROM anon;
+GRANT EXECUTE ON FUNCTION public.claim_initial_role() TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_set_role(UUID, public.app_role) FROM anon;
+GRANT EXECUTE ON FUNCTION public.admin_set_role(UUID, public.app_role) TO authenticated;

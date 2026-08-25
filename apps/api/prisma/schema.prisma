@@ -1,0 +1,732 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum AppRole {
+  SUPER_USER
+  SYSTEM_ADMINISTRATOR
+  REGIONAL_MANAGER
+  SUPERVISOR
+  CLERK
+  system_admin
+  ict_admin
+  finance_officer
+  dept_manager
+  employee
+  auditor
+}
+
+enum AssetStatus {
+  available
+  assigned
+  in_maintenance
+  under_repair
+  lost
+  disposed
+  written_off
+  retired
+}
+
+enum AssetCondition {
+  new
+  excellent
+  good
+  fair
+  poor
+  damaged
+}
+
+enum DepreciationMethod {
+  straight_line
+  reducing_balance
+  none
+}
+
+enum MaintenanceStatus {
+  scheduled
+  in_progress
+  completed
+  overdue
+  cancelled
+}
+
+enum RepairStatus {
+  reported
+  in_progress
+  completed
+  cancelled
+}
+
+enum AuditResult {
+  found
+  missing
+  damaged
+  wrong_location
+}
+
+enum RequestType {
+  REPAIR
+  ASSET_REQUISITION
+}
+
+enum RequestStatus {
+  SUBMITTED
+  UNDER_ADMIN_REVIEW
+  ALLOCATED
+  RETURNED_TO_ORIGINATOR
+  ADMIN_APPROVED
+  ADMIN_REJECTED
+  PENDING_FINAL_APPROVAL
+  RETURNED_TO_ADMIN
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+enum RequestPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum AssignmentAcceptanceStatus {
+  PENDING_ACCEPTANCE
+  ACCEPTED
+  DECLINED
+}
+
+model User {
+  id               String         @id @default(uuid())
+  email            String         @unique
+  passwordHash     String         @map("password_hash")
+  isActive         Boolean        @default(true) @map("is_active")
+  isSuperUser      Boolean        @default(false) @map("is_super_user")
+  refreshTokenHash String?        @map("refresh_token_hash")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+  deletedAt        DateTime?      @map("deleted_at")
+  employee         Employee?
+  roles            UserRole[]
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+  managedRegions   UserRegion[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  code        AppRole          @unique
+  name        String
+  description String?
+  createdAt   DateTime         @default(now()) @map("created_at")
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  code        String           @unique
+  description String?
+  createdAt   DateTime         @default(now()) @map("created_at")
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model UserRole {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  roleId    String   @map("role_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id")
+  permissionId String     @map("permission_id")
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model Region {
+  id          String       @id @default(uuid())
+  name        String       @unique
+  code        String       @unique
+  description String?
+  isActive    Boolean      @default(true) @map("is_active")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  deletedAt   DateTime?    @map("deleted_at")
+  areas       Area[]
+  departments Department[]
+  employees   Employee[]   @relation("EmployeeRegion")
+  userRegions UserRegion[]
+
+  @@map("regions")
+}
+
+model Area {
+  id          String       @id @default(uuid())
+  regionId    String       @map("region_id")
+  name        String
+  code        String
+  description String?
+  isActive    Boolean      @default(true) @map("is_active")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  deletedAt   DateTime?    @map("deleted_at")
+  region      Region       @relation(fields: [regionId], references: [id], onDelete: Cascade)
+  employees   Employee[]   @relation("EmployeeArea")
+  departments Department[]
+  locations   Location[]
+
+  @@unique([regionId, code])
+  @@index([regionId])
+  @@map("areas")
+}
+
+model Position {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  code        String     @unique
+  description String?
+  isActive    Boolean    @default(true) @map("is_active")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  deletedAt   DateTime?  @map("deleted_at")
+  employees   Employee[]
+
+  @@map("positions")
+}
+
+model UserRegion {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  regionId  String   @map("region_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  region    Region   @relation(fields: [regionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, regionId])
+  @@index([regionId])
+  @@map("user_regions")
+}
+
+model Department {
+  id            String            @id @default(uuid())
+  regionId      String?           @map("region_id")
+  areaId        String?           @map("area_id")
+  name          String            @unique
+  code          String            @unique
+  description   String?
+  managerId     String?           @map("manager_id")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+  deletedAt     DateTime?         @map("deleted_at")
+  region        Region?           @relation(fields: [regionId], references: [id], onDelete: SetNull)
+  area          Area?             @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  manager       Employee?         @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
+  employees     Employee[]        @relation("EmployeeDepartment")
+  assets        Asset[]
+  assignments   AssetAssignment[]
+  movementsFrom AssetMovement[]   @relation("MovementFromDepartment")
+  movementsTo   AssetMovement[]   @relation("MovementToDepartment")
+  requests      AssetRequest[]
+
+  @@index([regionId])
+  @@index([areaId])
+  @@map("departments")
+}
+
+model Location {
+  id             String          @id @default(uuid())
+  areaId         String?         @map("area_id")
+  name           String          @unique
+  branch         String?
+  address        String?
+  city           String?
+  country        String          @default("Zimbabwe")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  deletedAt      DateTime?       @map("deleted_at")
+  area           Area?           @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  assets         Asset[]
+  movementsFrom  AssetMovement[] @relation("MovementFromLocation")
+  movementsTo    AssetMovement[] @relation("MovementToLocation")
+  expectedAudits AssetAudit[]    @relation("ExpectedAuditLocation")
+  actualAudits   AssetAudit[]    @relation("ActualAuditLocation")
+  requests       AssetRequest[]
+
+  @@index([areaId])
+  @@map("locations")
+}
+
+model Employee {
+  id                  String              @id @default(uuid())
+  userId              String?             @unique @map("user_id")
+  fullName            String              @map("full_name")
+  employeeNo          String?             @unique @map("employee_no")
+  positionId          String?             @map("position_id")
+  phone               String?
+  notes               String?
+  avatarUrl           String?             @map("avatar_url")
+  regionId            String?             @map("region_id")
+  areaId              String?             @map("area_id")
+  departmentId        String?             @map("department_id")
+  supervisorId        String?             @map("supervisor_id")
+  isActive            Boolean             @default(true) @map("is_active")
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
+  deletedAt           DateTime?           @map("deleted_at")
+  user                User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  position            Position?           @relation(fields: [positionId], references: [id], onDelete: SetNull)
+  region              Region?             @relation("EmployeeRegion", fields: [regionId], references: [id], onDelete: SetNull)
+  area                Area?               @relation("EmployeeArea", fields: [areaId], references: [id], onDelete: SetNull)
+  department          Department?         @relation("EmployeeDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+  supervisor          Employee?           @relation("EmployeeSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
+  subordinates        Employee[]          @relation("EmployeeSupervisor")
+  manages             Department[]        @relation("DepartmentManager")
+  createdAssets       Asset[]             @relation("AssetCreator")
+  custodyAssets       Asset[]             @relation("AssetCustodian")
+  originatedRequests  AssetRequest[]      @relation("RequestOriginator")
+  reviewedRequests    AssetRequest[]      @relation("RequestReviewer")
+  requestHistory      RequestHistory[]
+  assignments         AssetAssignment[]   @relation("AssignmentEmployee")
+  approvedAssignments AssetAssignment[]   @relation("AssignmentApprover")
+  returnedAssignments AssetAssignment[]   @relation("AssignmentReturner")
+  acceptedAssignments AssetAssignment[]   @relation("AssignmentAcceptor")
+  assignmentCreators  AssetAssignment[]   @relation("AssignmentCreator")
+  movementsFrom       AssetMovement[]     @relation("MovementFromEmployee")
+  movementsTo         AssetMovement[]     @relation("MovementToEmployee")
+  movementCreators    AssetMovement[]     @relation("MovementCreator")
+  maintenanceCreators MaintenanceRecord[]
+  repairCreators      Repair[]
+  audits              AssetAudit[]        @relation("AuditEmployee")
+  documents           AssetDocument[]     @relation("DocumentUploader")
+
+  @@index([departmentId])
+  @@index([regionId])
+  @@index([areaId])
+  @@index([positionId])
+  @@index([supervisorId])
+  @@map("employees")
+}
+
+model AssetCategory {
+  id                String    @id @default(uuid())
+  name              String    @unique
+  code              String    @unique
+  description       String?
+  defaultUsefulLife Int       @default(5) @map("default_useful_life")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  deletedAt         DateTime? @map("deleted_at")
+  assets            Asset[]
+  requests          AssetRequest[]
+
+  @@map("asset_categories")
+}
+
+model Vendor {
+  id                 String              @id @default(uuid())
+  name               String              @unique
+  code               String?             @unique
+  contactPerson      String?             @map("contact_person")
+  email              String?
+  phone              String?
+  address            String?
+  city               String?
+  country            String?             @default("Zimbabwe")
+  website            String?
+  taxVatNumber       String?             @map("tax_vat_number")
+  isActive           Boolean             @default(true) @map("is_active")
+  notes              String?
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  deletedAt          DateTime?           @map("deleted_at")
+  assets             Asset[]
+  purchaseOrders     PurchaseOrder[]
+  maintenanceRecords MaintenanceRecord[]
+  repairs            Repair[]
+  requestVendors     AssetRequest[]
+
+  @@map("vendors")
+}
+
+model PurchaseOrder {
+  id          String    @id @default(uuid())
+  orderNumber String    @unique @map("order_number")
+  vendorId    String?   @map("vendor_id")
+  orderDate   DateTime? @map("order_date")
+  currency    String    @default("USD")
+  totalCost   Decimal?  @map("total_cost")
+  status      String    @default("draft")
+  notes       String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  vendor      Vendor?   @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  assets      Asset[]
+
+  @@index([vendorId])
+  @@map("purchase_orders")
+}
+
+model Asset {
+  id                  String              @id @default(uuid())
+  assetTag            String              @unique @map("asset_tag")
+  name                String
+  categoryId          String?             @map("category_id")
+  brandId             String?             @map("brand_id")
+  brand               String?
+  model               String?
+  serialNumber        String?             @unique @map("serial_number")
+  manufacturer        String?
+  barcode             String?             @unique
+  purchaseDate        DateTime?           @map("purchase_date")
+  purchaseCost        Decimal?            @map("purchase_cost")
+  currency            String              @default("USD")
+  vendorId            String?             @map("vendor_id")
+  purchaseOrderId     String?             @map("purchase_order_id")
+  warrantyExpiry      DateTime?           @map("warranty_expiry")
+  departmentId        String?             @map("department_id")
+  locationId          String?             @map("location_id")
+  /// Compatibility projection of the holder in the open assignment. AssetAssignment is authoritative.
+  custodianId         String?             @map("custodian_id")
+  condition           AssetCondition      @default(good)
+  status              AssetStatus         @default(available)
+  usefulLifeYears     Int                 @default(5) @map("useful_life_years")
+  depreciationMethod  DepreciationMethod  @default(straight_line) @map("depreciation_method")
+  residualValue       Decimal             @default(0) @map("residual_value")
+  photoPath           String?             @map("photo_path")
+  invoicePath         String?             @map("invoice_path")
+  notes               String?
+  nextMaintenanceDate DateTime?           @map("next_maintenance_date")
+  disposalDate        DateTime?           @map("disposal_date")
+  disposalMethod      String?             @map("disposal_method")
+  disposalValue       Decimal?            @map("disposal_value")
+  disposalNotes       String?             @map("disposal_notes")
+  createdById         String?             @map("created_by_id")
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
+  deletedAt           DateTime?           @map("deleted_at")
+  category            AssetCategory?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  brandRecord         Brand?              @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  vendor              Vendor?             @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  purchaseOrder       PurchaseOrder?      @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  department          Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  location            Location?           @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  custodian           Employee?           @relation("AssetCustodian", fields: [custodianId], references: [id], onDelete: SetNull)
+  createdBy           Employee?           @relation("AssetCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  assignments         AssetAssignment[]
+  movements           AssetMovement[]
+  maintenanceRecords  MaintenanceRecord[]
+  repairs             Repair[]
+  audits              AssetAudit[]
+  documents           AssetDocument[]
+  notifications       Notification[]
+  requests            AssetRequest[]
+
+  @@index([status, departmentId])
+  @@index([status, locationId])
+  @@index([categoryId])
+  @@index([brandId])
+  @@index([custodianId])
+  @@index([warrantyExpiry])
+  @@index([nextMaintenanceDate])
+  @@map("assets")
+}
+
+model Brand {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  code        String?  @unique
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  assets      Asset[]
+  requests    AssetRequest[]
+
+  @@map("brands")
+}
+
+model AssetAssignment {
+  id                 String      @id @default(uuid())
+  assetId            String      @map("asset_id")
+  employeeId         String?     @map("employee_id")
+  departmentId       String?     @map("department_id")
+  assignedDate       DateTime    @default(now()) @map("assigned_date")
+  expectedReturnDate DateTime?   @map("expected_return_date")
+  returnedDate       DateTime?   @map("returned_date")
+  returnedById       String?     @map("returned_by_id")
+  acceptanceStatus   AssignmentAcceptanceStatus @default(ACCEPTED) @map("acceptance_status")
+  acceptedAt         DateTime?   @map("accepted_at")
+  acceptedById       String?     @map("accepted_by_id")
+  approvedById       String?     @map("approved_by_id")
+  signaturePath      String?     @map("signature_path")
+  notes              String?
+  /// Compatibility flag; returnedDate IS NULL is the authoritative open-assignment test.
+  isActive           Boolean     @default(true) @map("is_active")
+  activeAssetId      String?     @unique @map("active_asset_id")
+  createdById        String?     @map("created_by_id")
+  createdAt          DateTime    @default(now()) @map("created_at")
+  asset              Asset       @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  employee           Employee?   @relation("AssignmentEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  department         Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  approvedBy         Employee?   @relation("AssignmentApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  returnedBy         Employee?   @relation("AssignmentReturner", fields: [returnedById], references: [id], onDelete: SetNull)
+  acceptedBy         Employee?   @relation("AssignmentAcceptor", fields: [acceptedById], references: [id], onDelete: SetNull)
+  createdBy          Employee?   @relation("AssignmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([assetId, returnedDate])
+  @@index([assetId, assignedDate])
+  @@index([employeeId, returnedDate])
+  @@map("asset_assignments")
+}
+
+model AssetMovement {
+  id               String      @id @default(uuid())
+  assetId          String      @map("asset_id")
+  movementType     String      @default("transfer") @map("movement_type")
+  fromEmployeeId   String?     @map("from_employee_id")
+  toEmployeeId     String?     @map("to_employee_id")
+  fromDepartmentId String?     @map("from_department_id")
+  toDepartmentId   String?     @map("to_department_id")
+  fromLocationId   String?     @map("from_location_id")
+  toLocationId     String?     @map("to_location_id")
+  movementDate     DateTime    @default(now()) @map("movement_date")
+  reason           String?
+  notes            String?
+  createdById      String?     @map("created_by_id")
+  createdAt        DateTime    @default(now()) @map("created_at")
+  asset            Asset       @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  fromEmployee     Employee?   @relation("MovementFromEmployee", fields: [fromEmployeeId], references: [id], onDelete: SetNull)
+  toEmployee       Employee?   @relation("MovementToEmployee", fields: [toEmployeeId], references: [id], onDelete: SetNull)
+  fromDepartment   Department? @relation("MovementFromDepartment", fields: [fromDepartmentId], references: [id], onDelete: SetNull)
+  toDepartment     Department? @relation("MovementToDepartment", fields: [toDepartmentId], references: [id], onDelete: SetNull)
+  fromLocation     Location?   @relation("MovementFromLocation", fields: [fromLocationId], references: [id], onDelete: SetNull)
+  toLocation       Location?   @relation("MovementToLocation", fields: [toLocationId], references: [id], onDelete: SetNull)
+  createdBy        Employee?   @relation("MovementCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([assetId, movementDate])
+  @@map("asset_movements")
+}
+
+model MaintenanceRecord {
+  id                  String            @id @default(uuid())
+  assetId             String            @map("asset_id")
+  maintenanceType     String            @default("preventive") @map("maintenance_type")
+  vendorId            String?           @map("vendor_id")
+  vendorName          String?           @map("vendor_name")
+  technician          String?
+  cost                Decimal           @default(0)
+  serviceDate         DateTime          @default(now()) @map("service_date")
+  nextMaintenanceDate DateTime?         @map("next_maintenance_date")
+  status              MaintenanceStatus @default(scheduled)
+  notes               String?
+  createdById         String?           @map("created_by_id")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  asset               Asset             @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  vendor              Vendor?           @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  createdBy           Employee?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([assetId, serviceDate])
+  @@map("maintenance_records")
+}
+
+model Repair {
+  id               String       @id @default(uuid())
+  assetId          String       @map("asset_id")
+  faultDescription String       @map("fault_description")
+  reportedDate     DateTime     @default(now()) @map("reported_date")
+  vendorId         String?      @map("vendor_id")
+  repairCompany    String?      @map("repair_company")
+  repairCost       Decimal      @default(0) @map("repair_cost")
+  completionDate   DateTime?    @map("completion_date")
+  status           RepairStatus @default(reported)
+  remarks          String?
+  createdById      String?      @map("created_by_id")
+  createdAt        DateTime     @default(now()) @map("created_at")
+  asset            Asset        @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  vendor           Vendor?      @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  createdBy        Employee?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([assetId, reportedDate])
+  @@map("repairs")
+}
+
+model AssetAudit {
+  id                 String      @id @default(uuid())
+  assetId            String      @map("asset_id")
+  auditDate          DateTime    @default(now()) @map("audit_date")
+  result             AuditResult @default(found)
+  expectedLocationId String?     @map("expected_location_id")
+  actualLocationId   String?     @map("actual_location_id")
+  auditedById        String?     @map("audited_by_id")
+  remarks            String?
+  createdAt          DateTime    @default(now()) @map("created_at")
+  asset              Asset       @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  expectedLocation   Location?   @relation("ExpectedAuditLocation", fields: [expectedLocationId], references: [id], onDelete: SetNull)
+  actualLocation     Location?   @relation("ActualAuditLocation", fields: [actualLocationId], references: [id], onDelete: SetNull)
+  auditedBy          Employee?   @relation("AuditEmployee", fields: [auditedById], references: [id], onDelete: SetNull)
+
+  @@index([assetId, auditDate])
+  @@map("asset_audits")
+}
+
+model AssetDocument {
+  id           String    @id @default(uuid())
+  assetId      String    @map("asset_id")
+  docType      String    @default("other") @map("doc_type")
+  title        String
+  filePath     String    @map("file_path")
+  fileSize     Int?      @map("file_size")
+  mimeType     String?   @map("mime_type")
+  expiryDate   DateTime? @map("expiry_date")
+  notes        String?
+  uploadedById String?   @map("uploaded_by_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  asset        Asset     @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  uploadedBy   Employee? @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([assetId, createdAt])
+  @@map("asset_documents")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  title     String
+  body      String?
+  kind      String   @default("info")
+  assetId   String?  @map("asset_id")
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asset     Asset?   @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?  @map("user_id")
+  userName  String?  @map("user_name")
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  assetTag  String?  @map("asset_tag")
+  oldValue  Json?    @map("old_value")
+  newValue  Json?    @map("new_value")
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([entity, entityId])
+  @@map("audit_logs")
+}
+
+model AssetRequest {
+  id                  String          @id @default(uuid())
+  requestNumber       String          @unique @map("request_number")
+  type                RequestType
+  status              RequestStatus   @default(SUBMITTED)
+  priority            RequestPriority @default(MEDIUM)
+  originatorId        String          @map("originator_id")
+  departmentId        String?         @map("department_id")
+  locationId          String?         @map("location_id")
+  assetId             String?         @map("asset_id")
+  assetTag            String?         @map("asset_tag")
+  assetCategoryId     String?         @map("asset_category_id")
+  supplierId          String?         @map("supplier_id")
+  brandId             String?         @map("brand_id")
+  requestedAsset      String?         @map("requested_asset")
+  quantity            Int             @default(1)
+  problemDescription  String?         @map("problem_description")
+  reason              String?
+  businessJustification String?       @map("business_justification")
+  estimatedCost       Decimal?        @map("estimated_cost")
+  comments            String?
+  submittedAt         DateTime        @default(now()) @map("submitted_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+  originator          Employee        @relation("RequestOriginator", fields: [originatorId], references: [id], onDelete: Restrict)
+  reviewer            Employee?       @relation("RequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  reviewerId          String?         @map("reviewer_id")
+  department          Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  location            Location?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  asset               Asset?          @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  assetCategory       AssetCategory?  @relation(fields: [assetCategoryId], references: [id], onDelete: SetNull)
+  supplier            Vendor?         @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  brand               Brand?          @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  history             RequestHistory[]
+
+  @@index([originatorId, status])
+  @@index([status, type])
+  @@index([departmentId])
+  @@map("asset_requests")
+}
+
+model RequestHistory {
+  id            String        @id @default(uuid())
+  requestId     String        @map("request_id")
+  userId        String        @map("user_id")
+  role          String
+  action        String
+  previousStatus RequestStatus? @map("previous_status")
+  newStatus     RequestStatus? @map("new_status")
+  comment       String?
+  createdAt     DateTime      @default(now()) @map("created_at")
+  request       AssetRequest  @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  user          Employee      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, createdAt])
+  @@map("request_history")
+}
+
+model RequestNumberSequence {
+  id          String      @id
+  requestType RequestType @map("request_type")
+  year        Int
+  nextValue   Int         @default(1) @map("next_value")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  @@unique([requestType, year])
+  @@map("request_number_sequences")
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+model AssetTagSequence {
+  id        Int      @id
+  nextValue Int      @default(1001) @map("next_value")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("asset_tag_sequences")
+}

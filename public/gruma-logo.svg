@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 120" role="img" aria-labelledby="title desc">
+  <title id="title">GLOBAL Risk Underwriting Managers (Private) Limited</title>
+  <desc id="desc">A blue and teal corporate logo with an abstract shield and arrow symbol.</desc>
+  <defs>
+    <linearGradient id="brandGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0C4A6E" />
+      <stop offset="100%" stop-color="#0EA5E9" />
+    </linearGradient>
+  </defs>
+  <rect width="620" height="120" fill="none" />
+  <g transform="translate(20 14)">
+    <circle cx="38" cy="38" r="34" fill="#0C4A6E" />
+    <path d="M24 23 C24 15 30 8 38 8 C46 8 52 15 52 23 C52 31 46 38 38 38 C30 38 24 31 24 23 Z" fill="#fff" opacity="0.9" />
+    <path d="M24 47 C24 55 30 62 38 62 C46 62 52 55 52 47 C52 39 46 32 38 32 C30 32 24 39 24 47 Z" fill="#0EA5E9" opacity="0.9" />
+    <path d="M9 80 L13 68 L25 81 L35 67 L39 79" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M18 63 L46 63" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" />
+    <path d="M38 10 L56 4 L62 22" fill="none" stroke="#0EA5E9" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <text x="90" y="46" font-family="Inter, system-ui, sans-serif" font-size="34" font-weight="800" fill="#0C4A6E">GLOBAL</text>
+  <text x="90" y="74" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="600" fill="#0C4A6E">Risk Underwriting Managers</text>
+  <text x="90" y="95" font-family="Inter, system-ui, sans-serif" font-size="12" fill="#0C4A6E">(Private) Limited</text>
+  <text x="90" y="113" font-family="Inter, system-ui, sans-serif" font-size="10" fill="#64748B">We Make the Difference</text>
+</svg>
