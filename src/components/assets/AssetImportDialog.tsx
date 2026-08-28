@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileSpreadsheet, Upload } from "lucide-react";
 import * as XLSX from "xlsx";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -225,16 +225,16 @@ export function AssetImportDialog({
     onSuccess: async ({ imported, failures, skipped }) => {
       await queryClient.invalidateQueries({ queryKey: ["assets"] });
       if (failures.length)
-        toast.error(`${imported} imported; ${failures.length} failed. ${failures[0]}`);
+        notify.error(`${imported} imported; ${failures.length} failed. ${failures[0]}`);
       else
-        toast.success(`${imported} assets imported${skipped ? `; ${skipped} rows skipped` : ""}`);
+        notify.success(`${imported} assets imported${skipped ? `; ${skipped} rows skipped` : ""}`);
       if (!failures.length) {
         setOpen(false);
         setRows([]);
         setFileName("");
       }
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
 
   const invalidCount = rows.filter((row) => row.errors.length > 0).length;
@@ -253,7 +253,7 @@ export function AssetImportDialog({
       setRows(await parseRows(file, lookups));
     } catch (error) {
       reset();
-      toast.error(error instanceof Error ? error.message : "Could not read spreadsheet");
+      notify.error(error instanceof Error ? error.message : "Could not read spreadsheet");
     }
   }
 

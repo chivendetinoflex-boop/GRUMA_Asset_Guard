@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, UserCheck } from "lucide-react";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications";
 
 import { PageHeader } from "@/components/ui-kit/PageHeader";
 import { EmptyState } from "@/components/ui-kit/EmptyState";
@@ -96,20 +96,20 @@ function Page() {
   const accept = useMutation({
     mutationFn: (assignmentId: string) => api.acceptAssignment(assignmentId),
     onSuccess: async () => {
-      toast.success("Assignment accepted");
+      notify.success("Assignment accepted");
       await queryClient.invalidateQueries({ queryKey: ["assignments"] });
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
   const reject = useMutation({
     mutationFn: (assignmentId: string) => api.rejectAssignment(assignmentId),
     onSuccess: async () => {
-      toast.success("Assignment rejected");
+      notify.success("Assignment rejected");
       await queryClient.invalidateQueries({ queryKey: ["assignments"] });
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
       await queryClient.invalidateQueries({ queryKey: ["assets"] });
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
   const assign = useMutation({
     mutationFn: () => {
@@ -119,14 +119,14 @@ function Page() {
       return api.assign(assignForm.asset_id, assignForm);
     },
     onSuccess: async () => {
-      toast.success("Asset assigned; custody acceptance requested");
+      notify.success("Asset assigned; custody acceptance requested");
       setAssignDialogOpen(false);
       setAssignForm({});
       await queryClient.invalidateQueries({ queryKey: ["assignments"] });
       await queryClient.invalidateQueries({ queryKey: ["assets"] });
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
 
   const filtered = useMemo(() => {

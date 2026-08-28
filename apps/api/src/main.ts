@@ -21,7 +21,6 @@ async function bootstrap() {
   app.use(cookieParser());
   app.enableCors({ origin: origins, credentials: true, methods: ['GET', 'POST', 'PATCH', 'DELETE'] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
-  await app.listen(Number(config.get('PORT') ?? 3001));
-}
+  await app.listen(Number(config.get('PORT') ?? 3001), '0.0.0.0');}
 
 void bootstrap();

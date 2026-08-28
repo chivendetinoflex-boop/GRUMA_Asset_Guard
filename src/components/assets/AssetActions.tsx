@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -113,12 +113,12 @@ export function AssetActionDialog({
       }
     },
     onSuccess: async () => {
-      toast.success(`${TITLES[kind]} saved`);
+      notify.success(`${TITLES[kind]} saved`);
       setOpen(false);
       setForm({});
       await queryClient.invalidateQueries();
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
 
   return (

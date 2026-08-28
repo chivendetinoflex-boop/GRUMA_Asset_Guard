@@ -27,7 +27,7 @@ import {
 import { api } from "@/services/api";
 import { ROLE_LABELS, ROLE_ORDER } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications";
 
 export const Route = createFileRoute("/_authenticated/administration")({
   head: () => ({
@@ -57,6 +57,7 @@ type ManagedUser = {
   phone?: string | null;
   notes?: string | null;
   department_id?: string | null;
+  location_name?: string | null;
   is_active: boolean;
 };
 
@@ -106,12 +107,12 @@ function Page() {
         await api.setRole(selectedUser.user_id, String(form.role));
     },
     onSuccess: async () => {
-      toast.success("User updated");
+      notify.success("User updated");
       setSelectedUser(null);
       await queryClient.invalidateQueries({ queryKey: ["users"] });
       await queryClient.invalidateQueries({ queryKey: ["roles"] });
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
 
   const referenceMutation = useMutation({
@@ -127,15 +128,28 @@ function Page() {
         area: api.createArea,
         position: api.createPosition,
       }[referenceType];
+      if (referenceType === "location") {
+        return create({
+          ...form,
+          site_users: [{
+            full_name: form.site_user_full_name,
+            email: form.site_user_email,
+            password: form.site_user_password,
+            role: form.site_user_role,
+            department_id: form.site_user_department_id,
+            position_id: form.site_user_position_id,
+          }],
+        });
+      }
       return create(form);
     },
     onSuccess: async () => {
-      toast.success("Dropdown option added");
+      notify.success("Dropdown option added");
       setReferenceType(null);
       setForm({});
       await queryClient.invalidateQueries();
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
 
   const references: Array<{ type: ReferenceType; label: string; count: number }> = [
@@ -230,6 +244,7 @@ function Page() {
                   <TableHead>User</TableHead>
                   <TableHead>Role</TableHead>
                   <TableHead>Department</TableHead>
+                  <TableHead>Location</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Action</TableHead>
                 </TableRow>
@@ -250,6 +265,7 @@ function Page() {
                       {departments.find((department) => department.id === user.department_id)
                         ?.name ?? "Unassigned"}
                     </TableCell>
+                    <TableCell>{user.location_name ?? "Unassigned"}</TableCell>
                     <TableCell>
                       <span
                         className={user.is_active ? "text-emerald-600" : "text-muted-foreground"}
@@ -407,7 +423,14 @@ function Page() {
             <DialogTitle>Add {references.find((item) => item.type === referenceType)?.label}</DialogTitle>
             <DialogDescription>This value will be available in the relevant dropdowns immediately.</DialogDescription>
           </DialogHeader>
-          <ReferenceFields type={referenceType} form={form} setForm={setForm} regions={regions} />
+          <ReferenceFields
+            type={referenceType}
+            form={form}
+            setForm={setForm}
+            regions={regions}
+            departments={departments}
+            positions={positions}
+          />
           <DialogFooter>
             <Button variant="outline" onClick={() => setReferenceType(null)}>Cancel</Button>
             <Button onClick={() => referenceMutation.mutate()} disabled={referenceMutation.isPending}>
@@ -427,11 +450,15 @@ function ReferenceFields({
   form,
   setForm,
   regions,
+  departments,
+  positions,
 }: {
   type: ReferenceType | null;
   form: Record<string, string | boolean>;
   setForm: (value: Record<string, string | boolean>) => void;
   regions: any[];
+  departments: any[];
+  positions: any[];
 }) {
   if (!type) return null;
   const fields = type === "location"
@@ -467,6 +494,42 @@ function ReferenceFields({
         <label className="text-sm">Default useful life (years)
           <Input className="mt-1" type="number" min="1" value={String(form.default_useful_life ?? "5")} onChange={(event) => setForm({ ...form, default_useful_life: event.target.value })} />
         </label>
+      ) : null}
+      {type === "location" ? (
+        <div className="mt-2 space-y-3 rounded-lg border border-border bg-muted/30 p-3">
+          <div>
+            <p className="text-sm font-medium">Initial site user account</p>
+            <p className="text-xs text-muted-foreground">Create the first login for this location. The password is stored securely.</p>
+          </div>
+          <label className="text-sm">Full name
+            <Input className="mt-1" value={String(form.site_user_full_name ?? "")} onChange={(event) => setForm({ ...form, site_user_full_name: event.target.value })} required />
+          </label>
+          <label className="text-sm">Email
+            <Input className="mt-1" type="email" value={String(form.site_user_email ?? "")} onChange={(event) => setForm({ ...form, site_user_email: event.target.value })} required />
+          </label>
+          <label className="text-sm">Temporary password
+            <Input className="mt-1" type="password" minLength={8} value={String(form.site_user_password ?? "")} onChange={(event) => setForm({ ...form, site_user_password: event.target.value })} required />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm">Role
+              <select className="mt-1 block h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm" value={String(form.site_user_role ?? "CLERK")} onChange={(event) => setForm({ ...form, site_user_role: event.target.value })}>
+                {ROLE_ORDER.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
+              </select>
+            </label>
+            <label className="text-sm">Department
+              <select className="mt-1 block h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm" value={String(form.site_user_department_id ?? "")} onChange={(event) => setForm({ ...form, site_user_department_id: event.target.value })}>
+                <option value="">Unassigned</option>
+                {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+              </select>
+            </label>
+          </div>
+          <label className="text-sm">Position
+            <select className="mt-1 block h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm" value={String(form.site_user_position_id ?? "")} onChange={(event) => setForm({ ...form, site_user_position_id: event.target.value })}>
+              <option value="">Unassigned</option>
+              {positions.map((position) => <option key={position.id} value={position.id}>{position.name}</option>)}
+            </select>
+          </label>
+        </div>
       ) : null}
     </div>
   );

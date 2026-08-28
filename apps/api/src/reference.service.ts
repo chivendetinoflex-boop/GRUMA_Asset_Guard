@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { AppRole, Prisma, RequestStatus } from "@prisma/client";
+import * as argon2 from "argon2";
 import { AuditService } from "./audit.service";
 import { RequestUser } from "./common/current-user.decorator";
 import { PrismaService } from "./prisma/prisma.service";
@@ -68,6 +69,7 @@ export class ReferenceService {
   async createLocation(input: Record<string, unknown>, actor: RequestUser) {
     const name = String(input.name ?? "").trim();
     if (!name) throw new BadRequestException("Location name is required");
+    const siteUsers = Array.isArray(input.site_users) ? input.site_users : [];
     return this.prisma.$transaction(async (tx) => {
       const location = await tx.location.create({
         data: {
@@ -79,13 +81,43 @@ export class ReferenceService {
           areaId: input.area_id ? String(input.area_id) : null,
         },
       });
+      const createdUsers: Array<{ email: string; full_name: string; role: string }> = [];
+      for (const rawUser of siteUsers) {
+        if (!rawUser || typeof rawUser !== "object") throw new BadRequestException("Each site user must be an object");
+        const siteUser = rawUser as Record<string, unknown>;
+        const email = String(siteUser.email ?? "").trim().toLowerCase();
+        const password = String(siteUser.password ?? "");
+        const fullName = String(siteUser.full_name ?? "").trim();
+        const role = String(siteUser.role ?? AppRole.CLERK) as AppRole;
+        if (!email || !fullName || password.length < 8) throw new BadRequestException("Site users require a name, email, and password of at least 8 characters");
+        if (!Object.values(AppRole).includes(role)) throw new BadRequestException(`Invalid site user role: ${role}`);
+        const roleRecord = await tx.role.findUnique({ where: { code: role } });
+        if (!roleRecord) throw new BadRequestException(`Role is not configured: ${role}`);
+        const user = await tx.user.create({
+          data: {
+            email,
+            passwordHash: await argon2.hash(password),
+            employee: { create: {
+              fullName,
+              employeeNo: siteUser.employee_no ? String(siteUser.employee_no).trim() : null,
+              phone: siteUser.phone ? String(siteUser.phone).trim() : null,
+              positionId: siteUser.position_id ? String(siteUser.position_id) : null,
+              departmentId: siteUser.department_id ? String(siteUser.department_id) : null,
+              locationId: location.id,
+            } },
+          },
+        });
+        await tx.userRole.create({ data: { userId: user.id, roleId: roleRecord.id } });
+        await this.audit.record(tx, actor, { action: "site_user_created", entity: "user", entityId: user.id, newValue: { email, full_name: fullName, role, location_id: location.id } });
+        createdUsers.push({ email, full_name: fullName, role });
+      }
       await this.audit.record(tx, actor, {
         action: "location_created",
         entity: "location",
         entityId: location.id,
-        newValue: { name: location.name, branch: location.branch },
+        newValue: { name: location.name, branch: location.branch, site_user_count: createdUsers.length },
       });
-      return location;
+      return { ...location, site_users: createdUsers };
     });
   }
   categories() {
@@ -342,7 +374,7 @@ export class ReferenceService {
   async people() {
     const rows = await this.prisma.employee.findMany({
       where: { deletedAt: null },
-      include: { user: true, position: true },
+      include: { user: true, position: true, location: true },
       orderBy: { fullName: "asc" },
     });
     return rows.map((r) => ({
@@ -357,6 +389,8 @@ export class ReferenceService {
       avatar_url: r.avatarUrl,
       department_id: r.departmentId,
       position_id: r.positionId,
+      location_id: r.locationId,
+      location_name: r.location?.name ?? null,
       is_active: r.isActive && (r.user?.isActive ?? true),
       created_at: iso(r.createdAt),
       updated_at: iso(r.updatedAt),

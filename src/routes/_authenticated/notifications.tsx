@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CheckCircle2, Circle } from "lucide-react";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications";
 
 import { PageHeader } from "@/components/ui-kit/PageHeader";
 import { EmptyState } from "@/components/ui-kit/EmptyState";
@@ -98,23 +98,23 @@ function Page() {
   const accept = useMutation({
     mutationFn: (assignmentId: string) => api.acceptAssignment(assignmentId),
     onSuccess: async () => {
-      toast.success("Assignment accepted");
+      notify.success("Assignment accepted");
       setSelectedNotification(null);
       await queryClient.invalidateQueries({ queryKey: ["assignments"] });
       await queryClient.invalidateQueries({ queryKey: ["notifications", user?.id] });
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
   const reject = useMutation({
     mutationFn: (assignmentId: string) => api.rejectAssignment(assignmentId),
     onSuccess: async () => {
-      toast.success("Assignment rejected");
+      notify.success("Assignment rejected");
       setSelectedNotification(null);
       await queryClient.invalidateQueries({ queryKey: ["assignments"] });
       await queryClient.invalidateQueries({ queryKey: ["notifications", user?.id] });
       await queryClient.invalidateQueries({ queryKey: ["assets"] });
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
 
   function openNotification(notification: Notification) {

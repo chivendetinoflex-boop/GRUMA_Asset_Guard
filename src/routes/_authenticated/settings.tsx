@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/services/api";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   head: () => ({
@@ -60,11 +60,11 @@ function Page() {
       if (error) throw error;
     },
     onSuccess: async () => {
-      toast.success("Profile updated");
+      notify.success("Profile updated");
       await queryClient.invalidateQueries({ queryKey: ["identity"] });
       refresh();
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
 
   async function signOut() {

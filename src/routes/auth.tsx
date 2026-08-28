@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications";
 import { Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -49,10 +49,10 @@ function AuthPage() {
     setBusy(true);
     try {
       await api.auth.login(values.email, values.password);
-      toast.success("Welcome back");
+      notify.success("Welcome back");
       navigate({ to: "/dashboard", replace: true });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to sign in");
+      notify.error(error instanceof Error ? error.message : "Unable to sign in");
     } finally {
       setBusy(false);
     }

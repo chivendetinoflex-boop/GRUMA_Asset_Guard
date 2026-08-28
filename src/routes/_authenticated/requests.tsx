@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardList, Hammer, Plus } from "lucide-react";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications";
 
 import { PageHeader } from "@/components/ui-kit/PageHeader";
 import { EmptyState } from "@/components/ui-kit/EmptyState";
@@ -51,34 +51,34 @@ function RequestsPage() {
     mutationFn: () =>
       api.createRequest({ ...form, type, asset_id: type === "REPAIR" ? form.asset_id : undefined }),
     onSuccess: async () => {
-      toast.success("Request submitted");
+      notify.success("Request submitted");
       setForm({ priority: "MEDIUM" });
       await queryClient.invalidateQueries({ queryKey: ["requests"] });
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
   const action = useMutation({
     mutationFn: ({ requestId, actionName }: { requestId: string; actionName: string }) =>
       api.requestAction(requestId, actionName, comments[requestId]),
     onSuccess: async () => {
-      toast.success("Request workflow updated");
+      notify.success("Request workflow updated");
       await queryClient.invalidateQueries({ queryKey: ["requests"] });
       await queryClient.invalidateQueries({ queryKey: ["request", expandedRequestId] });
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
   const assign = useMutation({
     mutationFn: ({ assetId, requestId }: { assetId: string; requestId: string }) =>
       api.assign(assetId, { request_id: requestId }),
     onSuccess: async () => {
-      toast.success("Asset assigned to the request originator");
+      notify.success("Asset assigned to the request originator");
       await queryClient.invalidateQueries({ queryKey: ["requests"] });
       await queryClient.invalidateQueries({ queryKey: ["request", expandedRequestId] });
       await queryClient.invalidateQueries({ queryKey: ["assets"] });
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => notify.error(error.message),
   });
   const handleExpandedChange = (value: string) => {
     setExpandedRequestId(value || undefined);
