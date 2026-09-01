@@ -1,4 +1,10 @@
-import type { Enums } from "@/integrations/supabase/types";
+// Type definitions for enums (sourced from Prisma schema)
+export type AssetStatus = "available" | "assigned" | "in_maintenance" | "under_repair" | "lost" | "disposed" | "written_off" | "retired";
+export type AssetCondition = "new" | "excellent" | "good" | "fair" | "poor" | "damaged";
+export type DepreciationMethod = "straight_line" | "reducing_balance" | "none";
+export type MaintenanceStatus = "scheduled" | "in_progress" | "completed" | "overdue" | "cancelled";
+export type RepairStatus = "reported" | "in_progress" | "completed" | "cancelled";
+export type AuditResult = "found" | "missing" | "damaged" | "wrong_location";
 
 export const ORG = {
   legalName: "GLOBAL Risk Underwriting Managers (Private) Limited",
@@ -80,13 +86,13 @@ export const CONDITION_LABELS: Record<AssetCondition, string> = {
   damaged: "Damaged",
 };
 
-export const DEPRECIATION_LABELS: Record<Enums<"depreciation_method">, string> = {
+export const DEPRECIATION_LABELS: Record<DepreciationMethod, string> = {
   straight_line: "Straight Line",
   reducing_balance: "Reducing Balance",
   none: "Not Depreciated",
 };
 
-export const MAINTENANCE_STATUS_LABELS: Record<Enums<"maintenance_status">, string> = {
+export const MAINTENANCE_STATUS_LABELS: Record<MaintenanceStatus, string> = {
   scheduled: "Scheduled",
   in_progress: "In Progress",
   completed: "Completed",
@@ -94,14 +100,14 @@ export const MAINTENANCE_STATUS_LABELS: Record<Enums<"maintenance_status">, stri
   cancelled: "Cancelled",
 };
 
-export const REPAIR_STATUS_LABELS: Record<Enums<"repair_status">, string> = {
+export const REPAIR_STATUS_LABELS: Record<RepairStatus, string> = {
   reported: "Reported",
   in_progress: "In Progress",
   completed: "Completed",
   cancelled: "Cancelled",
 };
 
-export const AUDIT_RESULT_LABELS: Record<Enums<"audit_result">, string> = {
+export const AUDIT_RESULT_LABELS: Record<AuditResult, string> = {
   found: "Found",
   missing: "Missing",
   damaged: "Damaged",

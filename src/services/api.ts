@@ -97,6 +97,7 @@ export const api = {
   activity: (limit = 200) => http.get<any[]>(`/audit-logs${query({ limit: String(limit) })}`),
   notifications: () => http.get<any[]>("/notifications"),
   markNotificationsRead: () => http.patch<void>("/notifications/read-all"),
+  markNotificationRead: (notificationId: string) => http.patch<void>(`/notifications/${notificationId}/read`),
   settings: () => http.get<any[]>("/settings"),
   updateMyProfile: (payload: Record<string, unknown>) => http.patch("/me", payload),
   upload: (file: File) =>

@@ -24,7 +24,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api } from "@/services/api";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 
 type Notification = {
@@ -84,14 +83,7 @@ function Page() {
   );
 
   const markAllRead = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase
-        .from("notifications")
-        .update({ is_read: true })
-        .eq("user_id", user!.id)
-        .eq("is_read", false);
-      if (error) throw error;
-    },
+    mutationFn: () => api.markNotificationsRead(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["notifications", user?.id] }),
   });
 
@@ -120,8 +112,11 @@ function Page() {
   function openNotification(notification: Notification) {
     if (!notification.is_read) {
       setSelectedNotification({ ...notification, is_read: true });
-      void supabase.from("notifications").update({ is_read: true }).eq("id", notification.id);
-      void queryClient.invalidateQueries({ queryKey: ["notifications", user?.id] });
+      api.markNotificationRead(notification.id).then(() => {
+        queryClient.invalidateQueries({ queryKey: ["notifications", user?.id] });
+      }).catch(() => {
+        // Handle error silently
+      });
       return;
     }
     setSelectedNotification(notification);

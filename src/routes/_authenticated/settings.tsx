@@ -7,7 +7,6 @@ import { PageHeader } from "@/components/ui-kit/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/services/api";
 import { notify } from "@/lib/notifications";
@@ -56,8 +55,7 @@ function Page() {
 
   const mutation = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.from("profiles").update({ full_name: name, notes }).eq("id", profile?.id);
-      if (error) throw error;
+      await api.updateMyProfile({ full_name: name, notes });
     },
     onSuccess: async () => {
       notify.success("Profile updated");
@@ -119,7 +117,7 @@ function Page() {
           </div>
           <div className="mt-4 space-y-3 text-sm text-muted-foreground">
             <p>You can update your display name and personal notes here. Passwords and email must be managed through GRUMA IT support.</p>
-            <p>Your account is tied to your secure Supabase identity and is protected by the enterprise auth configuration.</p>
+            <p>Your account is protected by the enterprise authentication system and access control policies.</p>
           </div>
         </section>
       </div>

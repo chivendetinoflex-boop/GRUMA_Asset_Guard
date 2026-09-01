@@ -46,9 +46,9 @@ React Hook Form
 
 Zod Validation
 
-Supabase
+NestJS Backend
 
-PostgreSQL
+MySQL
 
 Use reusable components and clean architecture.
 
@@ -524,7 +524,7 @@ Permissions
 
 Database
 
-Generate the complete PostgreSQL/Supabase database.
+Generate the complete MySQL database using Prisma.
 
 Include:
 

@@ -1,51 +1,56 @@
-import { createClient } from '@supabase/supabase-js';
-
-const url = 'https://aonhlewxrcqucmucobgm.supabase.co';
-const key = 'sb_publishable_5lDPOLd5-ab3Nd7hJEzl6Q_DuK7CXsF';
+const apiUrl = process.env.API_URL || 'http://localhost:3000/api';
 const email = 'superuser@gruma.co.zw';
 const password = 'GrumaAdmin123!';
 
-const supabase = createClient(url, key, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-
 async function run() {
-  const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-  console.log('signInError', signInError ? signInError.message : null);
-  if (!signInData?.session) {
-    console.log('no session');
-    process.exit(signInError ? 1 : 0);
-  }
+  try {
+    // Login to get authentication token
+    const loginResponse = await fetch(`${apiUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
 
-  const session = signInData.session;
-  const authSupabase = createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: {
-      fetch: (input, init = {}) => {
-        const headers = new Headers(init.headers);
-        headers.set('Authorization', `Bearer ${session.access_token}`);
-        return fetch(input, { ...init, headers });
+    if (!loginResponse.ok) {
+      console.log('Login failed:', loginResponse.statusText);
+      process.exit(1);
+    }
+
+    const loginData = await loginResponse.json();
+    const token = loginData.token || loginData.access_token;
+
+    if (!token) {
+      console.log('No token received from login');
+      process.exit(1);
+    }
+
+    // Create test asset
+    const assetResponse = await fetch(`${apiUrl}/assets`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
       },
-    },
-  });
-
-  const { data, error } = await authSupabase
-    .from('assets')
-    .insert([
-      {
+      body: JSON.stringify({
         name: 'Test Laptop',
         status: 'available',
         condition: 'good',
-      },
-    ])
-    .select('id,asset_tag')
-    .single();
+      }),
+    });
 
-  console.log('insertError', error ? error.message : null);
-  console.log('data', data);
+    if (!assetResponse.ok) {
+      console.log('Asset creation failed:', assetResponse.statusText);
+      process.exit(1);
+    }
+
+    const assetData = await assetResponse.json();
+    console.log('Asset created successfully');
+    console.log('data', { id: assetData.id, asset_tag: assetData.asset_tag });
+  } catch (error) {
+    console.error('unexpected error', error);
+    process.exit(1);
+  }
 }
 
-run().catch((error) => {
-  console.error('unexpected error', error);
-  process.exit(1);
+run();
 });
