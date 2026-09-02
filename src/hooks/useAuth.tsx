@@ -30,8 +30,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       primaryRole: roles[0] ?? null,
       loading: identity.isLoading,
       hasRole,
-      canManage: hasRole('system_admin', 'ict_admin', 'finance_officer'),
-      isAdmin: hasRole('system_admin', 'ict_admin'),
+      canManage: hasRole('system_admin', 'ict_admin', 'finance_officer', 'SUPER_USER', 'SYSTEM_ADMINISTRATOR'),
+      isAdmin: hasRole('system_admin', 'ict_admin', 'SUPER_USER', 'SYSTEM_ADMINISTRATOR'),
       refresh: () => void queryClient.invalidateQueries({ queryKey: ['identity'] }),
     };
   }, [identity.data, identity.isLoading, queryClient]);

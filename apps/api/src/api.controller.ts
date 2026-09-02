@@ -14,14 +14,18 @@ import { AppRole, AssetStatus, RequestStatus, RequestType } from "@prisma/client
 import { AssetsService } from "./assets.service";
 import { CurrentUser, RequestUser } from "./common/current-user.decorator";
 import { Roles } from "./common/roles.decorator";
+import { RequireScope } from "./common/scope.decorator";
 import { ReferenceService } from "./reference.service";
 import { RequestsService } from "./requests.service";
+import { Permissions } from "./common/roles.decorator";
+import { AuthService } from "./auth.service";
 
-const managers = [AppRole.system_admin, AppRole.ict_admin, AppRole.finance_officer];
+const managers = [AppRole.system_admin, AppRole.ict_admin, AppRole.finance_officer, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR];
 
 @Controller()
 export class ApiController {
   constructor(
+    private readonly auth: AuthService,
     private readonly assets: AssetsService,
     private readonly reference: ReferenceService,
     private readonly requests: RequestsService,
@@ -63,12 +67,13 @@ export class ApiController {
     @Query("departmentId") departmentId?: string,
     @Query("locationId") locationId?: string,
     @Query("search") search?: string,
+    @CurrentUser() user?: RequestUser,
   ) {
-    return this.assets.assets({ status, departmentId, locationId, search });
+    return this.assets.assets({ status, departmentId, locationId, search, user });
   }
 
-  @Get("assets/:id") asset(@Param("id") id: string) {
-    return this.assets.assetById(id);
+  @Get("assets/:id") asset(@Param("id") id: string, @CurrentUser() user: RequestUser) {
+    return this.assets.assetById(id, user);
   }
 
   @Roles(...managers)
@@ -94,8 +99,8 @@ export class ApiController {
     return this.assets.retire(id, user);
   }
 
-  @Get("assignments") assignments(@Query("assetId") assetId?: string) {
-    return this.assets.assignments(assetId);
+  @Get("assignments") assignments(@Query("assetId") assetId?: string, @CurrentUser() user?: RequestUser) {
+    return this.assets.assignments(assetId, user);
   }
   @Post("assignments/:id/accept") acceptAssignment(
     @Param("id") id: string,
@@ -125,8 +130,8 @@ export class ApiController {
     return this.assets.returnAsset(id, user);
   }
 
-  @Get("transfers") movements(@Query("assetId") assetId?: string) {
-    return this.assets.movements(assetId);
+  @Get("transfers") movements(@Query("assetId") assetId?: string, @CurrentUser() user?: RequestUser) {
+    return this.assets.movements(assetId, user);
   }
   @Roles(...managers)
   @Post("assets/:id/transfers")
@@ -138,8 +143,8 @@ export class ApiController {
     return this.assets.move(id, body, user);
   }
 
-  @Get("maintenance-records") maintenance(@Query("assetId") assetId?: string) {
-    return this.assets.maintenance(assetId);
+  @Get("maintenance-records") maintenance(@Query("assetId") assetId?: string, @CurrentUser() user?: RequestUser) {
+    return this.assets.maintenance(assetId, user);
   }
   @Roles(...managers)
   @Post("assets/:id/maintenance-records")
@@ -151,8 +156,8 @@ export class ApiController {
     return this.assets.addMaintenance(id, body, user);
   }
 
-  @Get("repairs") repairs(@Query("assetId") assetId?: string) {
-    return this.assets.repairs(assetId);
+  @Get("repairs") repairs(@Query("assetId") assetId?: string, @CurrentUser() user?: RequestUser) {
+    return this.assets.repairs(assetId, user);
   }
   @Roles(...managers)
   @Post("assets/:id/repairs")
@@ -164,8 +169,8 @@ export class ApiController {
     return this.assets.addRepair(id, body, user);
   }
 
-  @Get("asset-audits") audits(@Query("assetId") assetId?: string) {
-    return this.assets.audits(assetId);
+  @Get("asset-audits") audits(@Query("assetId") assetId?: string, @CurrentUser() user?: RequestUser) {
+    return this.assets.audits(assetId, user);
   }
   @Roles(...managers, AppRole.auditor)
   @Post("assets/:id/audits")
@@ -196,7 +201,8 @@ export class ApiController {
     return this.assets.activity(limit);
   }
 
-  @Roles(AppRole.system_admin, AppRole.ict_admin)
+  @Roles(AppRole.system_admin, AppRole.ict_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR)
+  @Permissions("department.view")
   @Get("reference/departments")
   departments() {
     return this.reference.departments();
@@ -326,17 +332,53 @@ export class ApiController {
     return this.reference.people();
   }
 
-  @Roles(AppRole.system_admin, AppRole.ict_admin)
+  @Roles(AppRole.system_admin, AppRole.ict_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR)
+  @RequireScope("department")
   @Get("users")
   users() {
     return this.reference.people();
   }
-  @Roles(AppRole.system_admin, AppRole.ict_admin)
+  @Roles(AppRole.system_admin, AppRole.ict_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR)
+  @RequireScope("department")
   @Get("roles/assignments")
   roles() {
     return this.reference.roleAssignments();
   }
-  @Roles(AppRole.system_admin)
+  @Roles(AppRole.system_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR)
+  @Get("roles")
+  listRoles() {
+    return this.reference.roles();
+  }
+  @Roles(AppRole.system_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR)
+  @Post("roles")
+  createRole(@Body() body: Record<string, unknown>, @CurrentUser() user: RequestUser) {
+    return this.reference.createRole(body, user);
+  }
+  @Roles(AppRole.system_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR)
+  @Patch("roles/:code")
+  updateRole(@Param("code") code: string, @Body() body: Record<string, unknown>, @CurrentUser() user: RequestUser) {
+    return this.reference.updateRole(code, body, user);
+  }
+  @Roles(AppRole.system_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR)
+  @Get("roles/permissions")
+  permissions() {
+    return this.reference.rolePermissions();
+  }
+  @Roles(AppRole.system_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR)
+  @Patch("roles/:code/permissions")
+  setRolePermissions(@Param("code") code: string, @Body("permissions") permissions: string[], @CurrentUser() user: RequestUser) {
+    return this.reference.setRolePermissions(code as AppRole, permissions, user);
+  }
+  @Roles(AppRole.system_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR)
+  @Permissions("user.reset_password")
+  @Patch("users/:id/password")
+  resetUserPassword(
+    @Param("id") id: string,
+    @Body("password") password: string,
+  ) {
+    return this.auth.resetPassword(id, String(password ?? ""));
+  }
+  @Roles(AppRole.system_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR)
   @Patch("users/:id/role")
   setRole(@Param("id") id: string, @Body("role") role: AppRole, @CurrentUser() user: RequestUser) {
     return this.reference.setRole(id, role, user);

@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, Users, MapPin } from "lucide-react";
+import { Building2, Users, MapPin, ShieldCheck } from "lucide-react";
 
 import { PageHeader } from "@/components/ui-kit/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/services/api";
+import { ROLE_LABELS, type AppRole } from "@/lib/constants";
 
 export const Route = createFileRoute("/_authenticated/organization")({
   head: () => ({
@@ -36,6 +37,19 @@ function OrganizationPage() {
       </div>
     );
   }
+
+  const authorityLevels: Array<{ role: AppRole; description: string }> = [
+    { role: "SUPER_USER", description: "Full system authority and final approval responsibility." },
+    { role: "SYSTEM_ADMINISTRATOR", description: "System governance, users, roles, settings and organization administration." },
+    { role: "REGIONAL_MANAGER", description: "Oversight and approval authority across assigned regions." },
+    { role: "SUPERVISOR", description: "Team-level operational oversight, custody and lifecycle approvals." },
+    { role: "CLERK", description: "Day-to-day asset register operations and lifecycle processing." },
+    { role: "finance_officer", description: "Financial review, asset costs, depreciation and write-off decisions." },
+    { role: "ict_admin", description: "Technology asset administration, maintenance and technical records." },
+    { role: "dept_manager", description: "Department-level review and approval of requests and transfers." },
+    { role: "auditor", description: "Independent asset verification and audit trail review." },
+    { role: "employee", description: "View assigned assets, submit requests and acknowledge custody." },
+  ];
 
   return (
     <div className="space-y-6">
@@ -80,6 +94,38 @@ function OrganizationPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card className="mb-6">
+        <CardHeader>
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 h-5 w-5 text-primary" />
+            <div>
+              <CardTitle>Authority levels</CardTitle>
+              <CardDescription>
+                System roles are listed from the highest level of authority to the lowest. Role permissions determine the actions available at each level.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {authorityLevels.map((level, index) => (
+              <div key={level.role} className="flex items-start gap-3 rounded-lg border border-border bg-muted/20 p-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+                  {index + 1}
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <p className="font-semibold">{ROLE_LABELS[level.role]}</p>
+                    <span className="text-xs text-muted-foreground">{level.role}</span>
+                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">{level.description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="space-y-6">
         {hierarchy?.map((region) => (

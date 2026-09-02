@@ -1,13 +1,28 @@
 import { Body, Controller, Get, HttpCode, Post, Res, UnauthorizedException } from '@nestjs/common';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { Response } from 'express';
+import { AppRole } from '@prisma/client';
 import { Public } from './common/public.decorator';
 import { CurrentUser, RequestUser } from './common/current-user.decorator';
+import { Roles } from './common/roles.decorator';
 import { AuthService } from './auth.service';
 
 class LoginDto {
   @IsEmail() email!: string;
   @IsString() @MinLength(8) @MaxLength(72) password!: string;
+}
+
+class RegisterDto {
+  @IsEmail() email!: string;
+  @IsString() @MinLength(8) @MaxLength(72) password!: string;
+  @IsString() fullName!: string;
+  @IsOptional() @IsString() employeeNo?: string;
+  @IsOptional() role?: AppRole;
+  @IsOptional() @IsString() positionId?: string;
+  @IsOptional() @IsString() departmentId?: string;
+  @IsOptional() @IsString() locationId?: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsString() notes?: string;
 }
 
 @Controller('auth')
@@ -19,6 +34,24 @@ export class AuthController {
   @Post('login')
   async login(@Body() body: LoginDto, @Res({ passthrough: true }) response: Response) {
     return this.respondWithSession(await this.auth.login(body), response);
+  }
+
+  @Roles(AppRole.system_admin, AppRole.SUPER_USER, AppRole.SYSTEM_ADMINISTRATOR, AppRole.ict_admin)
+  @HttpCode(201)
+  @Post('register')
+  async register(@Body() body: RegisterDto, @CurrentUser() actor: RequestUser) {
+    return this.auth.createUser({
+      email: body.email,
+      password: body.password,
+      fullName: body.fullName,
+      employeeNo: body.employeeNo,
+      role: body.role,
+      positionId: body.positionId,
+      departmentId: body.departmentId,
+      locationId: body.locationId,
+      phone: body.phone,
+      notes: body.notes,
+    });
   }
 
   @Public()

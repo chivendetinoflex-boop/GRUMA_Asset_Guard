@@ -1,11 +1,11 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { AppRole } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { PrismaService } from './prisma/prisma.service';
 
-type Credentials = { email: string; password: string; fullName?: string; employeeNo?: string };
+type Credentials = { email: string; password: string; fullName?: string; employeeNo?: string; role?: AppRole; positionId?: string; departmentId?: string; locationId?: string; phone?: string; notes?: string };
 
 @Injectable()
 export class AuthService {
@@ -44,6 +44,63 @@ export class AuthService {
 
   async logout(userId: string) {
     await this.prisma.user.update({ where: { id: userId }, data: { refreshTokenHash: null } });
+  }
+
+  async createUser(input: Credentials) {
+    const email = String(input.email ?? '').trim().toLowerCase();
+    const password = String(input.password ?? '');
+    const fullName = String(input.fullName ?? '').trim();
+    const role = (input.role && Object.values(AppRole).includes(input.role as AppRole) ? input.role : AppRole.employee) as AppRole;
+
+    if (!email) throw new BadRequestException('Email is required');
+    if (!fullName) throw new BadRequestException('Full name is required');
+    if (password.length < 8) throw new BadRequestException('Password must be at least 8 characters');
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({ where: { email } });
+      if (existing) throw new ConflictException('A user with this email already exists');
+
+      const roleRecord = await tx.role.findUnique({ where: { code: role } });
+      if (!roleRecord) throw new BadRequestException(`Role is not configured: ${role}`);
+
+      const user = await tx.user.create({
+        data: {
+          email,
+          passwordHash: await argon2.hash(password),
+          employee: {
+            create: {
+              fullName,
+              employeeNo: input.employeeNo ? String(input.employeeNo).trim() || null : null,
+              phone: input.phone ? String(input.phone).trim() || null : null,
+              notes: input.notes ? String(input.notes).trim() || null : null,
+              positionId: input.positionId ? String(input.positionId) : null,
+              departmentId: input.departmentId ? String(input.departmentId) : null,
+              locationId: input.locationId ? String(input.locationId) : null,
+            },
+          },
+        },
+        include: { employee: true },
+      });
+
+      await tx.userRole.create({ data: { userId: user.id, roleId: roleRecord.id } });
+      return {
+        id: user.id,
+        email: user.email,
+        full_name: user.employee?.fullName ?? fullName,
+        role: roleRecord.code,
+      };
+    });
+  }
+
+  async resetPassword(userId: string, password: string) {
+    if (password.length < 8) throw new BadRequestException('Password must be at least 8 characters');
+    const user = await this.prisma.user.findFirst({ where: { id: userId, deletedAt: null } });
+    if (!user) throw new UnauthorizedException('User account not found');
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash: await argon2.hash(password), refreshTokenHash: null },
+    });
+    return { id: user.id, email: user.email, password_reset: true };
   }
 
   async me(userId: string) {

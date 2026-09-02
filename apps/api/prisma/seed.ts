@@ -1,5 +1,6 @@
 import { AppRole, PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { DEFAULT_PERMISSION_DEFS, DEFAULT_ROLE_PERMISSIONS } from '../src/rbac/default-permissions';
 
 const prisma = new PrismaClient();
 
@@ -40,17 +41,29 @@ async function main() {
   console.log('✅ Roles');
 
   // Upsert permissions
-  const permissions = ['assets.read', 'assets.manage', 'assets.delete', 'users.manage', 'reference.manage', 'audits.manage', 'reports.read'];
   await Promise.all(
-    permissions.map((code) =>
+    DEFAULT_PERMISSION_DEFS.map(({ code, label }) =>
       prisma.permission.upsert({
         where: { code },
-        create: { code },
-        update: {},
+        create: { code, description: label },
+        update: { description: label },
       }),
     ),
   );
   console.log('✅ Permissions');
+
+  for (const [roleCode, permissionCodes] of Object.entries(DEFAULT_ROLE_PERMISSIONS)) {
+    const role = await prisma.role.findUnique({ where: { code: roleCode as AppRole } });
+    if (!role) continue;
+    const permissionRows = await prisma.permission.findMany({ where: { code: { in: [...permissionCodes] } } });
+    await prisma.rolePermission.deleteMany({ where: { roleId: role.id } });
+    if (permissionRows.length) {
+      await prisma.rolePermission.createMany({
+        data: permissionRows.map((permission) => ({ roleId: role.id, permissionId: permission.id })),
+      });
+    }
+  }
+  console.log('✅ Role permissions');
 
   // Upsert regions
   const regions = [

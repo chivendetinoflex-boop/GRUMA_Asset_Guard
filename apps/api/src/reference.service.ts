@@ -4,6 +4,7 @@ import * as argon2 from "argon2";
 import { AuditService } from "./audit.service";
 import { RequestUser } from "./common/current-user.decorator";
 import { PrismaService } from "./prisma/prisma.service";
+import { DEFAULT_PERMISSION_DEFS } from "./rbac/default-permissions";
 
 const iso = (value: Date) => value.toISOString();
 
@@ -408,6 +409,163 @@ export class ReferenceService {
       role: r.role.code,
       created_at: iso(r.createdAt),
     }));
+  }
+
+  async roles() {
+    return this.prisma.role
+      .findMany({
+        include: { permissions: { include: { permission: true } } },
+        orderBy: { name: "asc" },
+      })
+      .then((rows) =>
+        rows.map((role) => ({
+          id: role.id,
+          code: role.code,
+          name: role.name,
+          description: role.description,
+          permissions: role.permissions.map((entry) => entry.permission.code),
+        })),
+      );
+  }
+
+  async createRole(input: Record<string, unknown>, actor: RequestUser) {
+    const name = String(input.name ?? "").trim();
+    const code = String(input.code ?? "").trim();
+    if (!name || !code) throw new BadRequestException("Role name and code are required");
+
+    const roleCode = code as AppRole;
+    if (!Object.values(AppRole).includes(roleCode)) {
+      throw new BadRequestException(`Unsupported role code: ${code}`);
+    }
+
+    const existing = await this.prisma.role.findUnique({ where: { code: roleCode } });
+    if (existing) throw new BadRequestException(`Role already exists: ${code}`);
+
+    return this.prisma.$transaction(async (tx) => {
+      const role = await tx.role.create({
+        data: {
+          code: roleCode,
+          name,
+          description: input.description ? String(input.description).trim() : null,
+        },
+      });
+
+      await this.audit.record(tx, actor, {
+        action: "role_created",
+        entity: "role",
+        entityId: role.id,
+        newValue: { code: role.code, name: role.name },
+      });
+
+      return {
+        id: role.id,
+        code: role.code,
+        name: role.name,
+        description: role.description,
+        permissions: [],
+      };
+    });
+  }
+
+  async updateRole(code: string, input: Record<string, unknown>, actor: RequestUser) {
+    const roleCode = code as AppRole;
+    const role = await this.prisma.role.findUnique({ where: { code: roleCode } });
+    if (!role) throw new NotFoundException(`Role not found: ${code}`);
+
+    const name = input.name !== undefined ? String(input.name ?? "").trim() : role.name;
+    if (!name) throw new BadRequestException("Role name is required");
+
+    const description =
+      input.description !== undefined
+        ? input.description
+          ? String(input.description).trim()
+          : null
+        : role.description;
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.role.update({
+        where: { id: role.id },
+        data: { name, description },
+      });
+
+      const permissions = await tx.rolePermission.findMany({
+        where: { roleId: updated.id },
+        select: { permission: true },
+      });
+
+      await this.audit.record(tx, actor, {
+        action: "role_updated",
+        entity: "role",
+        entityId: updated.id,
+        newValue: { code: updated.code, name: updated.name },
+      });
+
+      return {
+        id: updated.id,
+        code: updated.code,
+        name: updated.name,
+        description: updated.description,
+        permissions: permissions.map((entry) => entry.permission.code),
+      };
+    });
+  }
+
+  async rolePermissions() {
+    const [permissions, roles] = await Promise.all([
+      this.prisma.permission.findMany({ orderBy: { code: "asc" } }),
+      this.prisma.role.findMany({
+        include: { permissions: { include: { permission: true } } },
+        orderBy: { name: "asc" },
+      }),
+    ]);
+    return {
+      permissions: permissions.map((permission) => {
+        const meta = DEFAULT_PERMISSION_DEFS.find((item) => item.code === permission.code);
+        return {
+          id: permission.id,
+          code: permission.code,
+          description: permission.description,
+          group: meta?.group ?? "General",
+          label: meta?.label ?? permission.code,
+        };
+      }),
+      roles: roles.map((role) => ({
+        id: role.id,
+        code: role.code,
+        name: role.name,
+        permissions: role.permissions.map((entry) => entry.permission.code),
+      })),
+    };
+  }
+
+  async setRolePermissions(roleCode: AppRole, permissionCodes: string[] | undefined, actor: RequestUser) {
+    const normalized = Array.from(new Set((permissionCodes ?? []).filter(Boolean)))
+      .map((code) => String(code).trim())
+      .filter(Boolean);
+    const role = await this.prisma.role.findUnique({ where: { code: roleCode } });
+    if (!role) throw new NotFoundException(`Role not found: ${roleCode}`);
+    const permissionRecords = await this.prisma.permission.findMany({
+      where: { code: { in: normalized } },
+    });
+    const missing = normalized.filter((code) => !permissionRecords.some((permission) => permission.code === code));
+    if (missing.length) throw new BadRequestException(`Unknown permissions: ${missing.join(", ")}`);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
+      if (normalized.length) {
+        await tx.rolePermission.createMany({
+          data: permissionRecords.map((permission) => ({ roleId: role.id, permissionId: permission.id })),
+        });
+      }
+      await this.audit.record(tx, actor, {
+        action: "role_permissions_updated",
+        entity: "role",
+        entityId: role.id,
+        newValue: { role: role.code, permissions: normalized },
+      });
+    });
+
+    return this.rolePermissions();
   }
 
   async setRole(userId: string, role: AppRole, actor: RequestUser) {

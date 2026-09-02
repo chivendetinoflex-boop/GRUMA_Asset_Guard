@@ -5,6 +5,8 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { JwtAuthGuard } from './common/jwt-auth.guard';
 import { RolesGuard } from './common/roles.guard';
+import { PermissionsGuard } from './common/permissions.guard';
+import { ScopeGuard } from './common/scope.guard';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
@@ -38,6 +40,8 @@ import { RequestsService } from './requests.service';
     RequestsService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
+    { provide: APP_GUARD, useClass: ScopeGuard },
   ],
 })
 export class AppModule {}

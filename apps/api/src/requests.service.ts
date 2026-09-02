@@ -94,7 +94,7 @@ export class RequestsService {
     const where = {
       ...(status ? { status } : {}),
       ...(type ? { type } : {}),
-      ...(!hasAny(user, [...adminRoles, ...superRoles])
+      ...(!this.canViewAllLifecycles(user)
         ? { originatorId: user.employeeId ?? "__none__" }
         : {}),
     };
@@ -291,8 +291,11 @@ export class RequestsService {
   }
 
   private assertVisible(originatorId: string, user: RequestUser) {
-    if (originatorId !== user.employeeId && !hasAny(user, [...adminRoles, ...superRoles]))
+    if (originatorId !== user.employeeId && !this.canViewAllLifecycles(user))
       throw new ForbiddenException("Request access is restricted");
+  }
+  private canViewAllLifecycles(user: RequestUser) {
+    return user.permissions.includes("asset.lifecycle.view_all");
   }
   private requireAdmin(user: RequestUser) {
     if (!hasAny(user, adminRoles)) throw new ForbiddenException("Admin approval is required");

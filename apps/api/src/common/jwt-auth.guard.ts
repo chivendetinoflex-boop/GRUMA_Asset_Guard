@@ -18,10 +18,24 @@ export class JwtAuthGuard implements CanActivate {
       const payload = await this.jwt.verifyAsync<{ sub: string }>(token);
       const user = await this.prisma.user.findFirst({
         where: { id: payload.sub, isActive: true, deletedAt: null },
-        include: { employee: true, roles: { include: { role: true } } },
+        include: { employee: true, roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } } },
       });
       if (!user) throw new UnauthorizedException('Account is inactive');
-      request.user = { id: user.id, email: user.email, employeeId: user.employee?.id ?? null, roles: user.roles.map((entry) => entry.role.code) };
+      const permissions = Array.from(
+        new Set(
+          user.roles.flatMap((entry) => entry.role.permissions.map((rp) => rp.permission.code)),
+        ),
+      );
+      request.user = {
+        id: user.id,
+        email: user.email,
+        employeeId: user.employee?.id ?? null,
+        departmentId: user.employee?.departmentId ?? null,
+        locationId: user.employee?.locationId ?? null,
+        regionId: user.employee?.regionId ?? null,
+        roles: user.roles.map((entry) => entry.role.code),
+        permissions,
+      };
       return true;
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;

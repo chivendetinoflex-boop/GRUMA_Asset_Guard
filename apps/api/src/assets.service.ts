@@ -18,11 +18,13 @@ const nullable = (value: unknown) => (value === '' || value === undefined ? null
 export class AssetsService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
 
-  async assets(filters: { status?: AssetStatus; departmentId?: string; locationId?: string; search?: string } = {}) {
+  async assets(filters: { status?: AssetStatus; departmentId?: string; locationId?: string; search?: string; user?: RequestUser } = {}) {
     const search = filters.search?.trim();
+    const lifecycle = this.lifecycleAssetFilter(filters.user);
     const rows = await this.prisma.asset.findMany({
       where: {
         deletedAt: null,
+        ...lifecycle,
         ...(filters.status ? { status: filters.status } : {}),
         ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
         ...(filters.locationId ? { locationId: filters.locationId } : {}),
@@ -34,9 +36,9 @@ export class AssetsService {
     return rows.map((row) => this.asset(row));
   }
 
-  async assetById(id: string) {
+  async assetById(id: string, user?: RequestUser) {
     const row = await this.prisma.asset.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, ...this.lifecycleAssetFilter(user) },
       include: { category: true, brandRecord: true, department: true, location: true, vendor: true, custodian: { include: { user: true } } },
     });
     if (!row) throw new NotFoundException('Asset not found');
@@ -167,9 +169,9 @@ export class AssetsService {
     });
   }
 
-  async assignments(assetId?: string) {
+  async assignments(assetId?: string, user?: RequestUser) {
     const rows = await this.prisma.assetAssignment.findMany({
-      where: assetId ? { assetId } : {}, include: { asset: true, employee: true, department: true }, orderBy: { assignedDate: 'desc' },
+      where: { ...(assetId ? { assetId } : {}), ...this.lifecycleAssignmentFilter(user) }, include: { asset: true, employee: true, department: true }, orderBy: { assignedDate: 'desc' },
     });
     return rows.map((row) => ({ ...this.snake(row), asset: row.asset && { id: row.asset.id, asset_tag: row.asset.assetTag, name: row.asset.name }, employee: row.employee && { id: row.employee.id, full_name: row.employee.fullName }, department: row.department && { id: row.department.id, name: row.department.name } }));
   }
@@ -242,9 +244,9 @@ export class AssetsService {
     });
   }
 
-  async movements(assetId?: string) {
+  async movements(assetId?: string, user?: RequestUser) {
     const rows = await this.prisma.assetMovement.findMany({
-      where: assetId ? { assetId } : {},
+      where: { ...(assetId ? { assetId } : {}), ...this.lifecycleMovementFilter(user) },
       include: { asset: true, fromEmployee: true, toEmployee: true, fromDepartment: true, toDepartment: true, fromLocation: true, toLocation: true },
       orderBy: { movementDate: 'desc' },
     });
@@ -274,8 +276,8 @@ export class AssetsService {
     });
   }
 
-  async maintenance(assetId?: string) {
-    const rows = await this.prisma.maintenanceRecord.findMany({ where: assetId ? { assetId } : {}, include: { asset: true }, orderBy: { serviceDate: 'desc' } });
+  async maintenance(assetId?: string, user?: RequestUser) {
+    const rows = await this.prisma.maintenanceRecord.findMany({ where: { ...(assetId ? { assetId } : {}), ...this.lifecycleRecordFilter(user) }, include: { asset: true }, orderBy: { serviceDate: 'desc' } });
     return rows.map((row) => ({ ...this.snake(row), asset: { id: row.asset.id, asset_tag: row.asset.assetTag, name: row.asset.name } }));
   }
 
@@ -290,8 +292,8 @@ export class AssetsService {
     });
   }
 
-  async repairs(assetId?: string) {
-    const rows = await this.prisma.repair.findMany({ where: assetId ? { assetId } : {}, include: { asset: true }, orderBy: { reportedDate: 'desc' } });
+  async repairs(assetId?: string, user?: RequestUser) {
+    const rows = await this.prisma.repair.findMany({ where: { ...(assetId ? { assetId } : {}), ...this.lifecycleRecordFilter(user) }, include: { asset: true }, orderBy: { reportedDate: 'desc' } });
     return rows.map((row) => ({ ...this.snake(row), asset: { id: row.asset.id, asset_tag: row.asset.assetTag, name: row.asset.name } }));
   }
 
@@ -308,8 +310,8 @@ export class AssetsService {
     });
   }
 
-  async audits(assetId?: string) {
-    const rows = await this.prisma.assetAudit.findMany({ where: assetId ? { assetId } : {}, include: { asset: true, actualLocation: true }, orderBy: { auditDate: 'desc' } });
+  async audits(assetId?: string, user?: RequestUser) {
+    const rows = await this.prisma.assetAudit.findMany({ where: { ...(assetId ? { assetId } : {}), ...this.lifecycleAuditFilter(user) }, include: { asset: true, actualLocation: true }, orderBy: { auditDate: 'desc' } });
     return rows.map((row) => ({ ...this.snake(row), asset: { id: row.asset.id, asset_tag: row.asset.assetTag, name: row.asset.name }, actual_location: row.actualLocation && { name: row.actualLocation.name } }));
   }
 
@@ -344,6 +346,40 @@ export class AssetsService {
   async activity(limit = 200) {
     const rows = await this.prisma.auditLog.findMany({ take: Math.min(Math.max(limit, 1), 500), orderBy: { createdAt: 'desc' } });
     return rows.map((row) => this.snake(row));
+  }
+
+  private canViewAllLifecycles(user?: RequestUser) {
+    return Boolean(user?.permissions.includes('asset.lifecycle.view_all'));
+  }
+
+  private lifecycleAssetFilter(user?: RequestUser): Prisma.AssetWhereInput {
+    if (!user || this.canViewAllLifecycles(user)) return {};
+    if (!user.employeeId) return { id: '__no_scope__' };
+    return { OR: [{ custodianId: user.employeeId }, { createdById: user.employeeId }] };
+  }
+
+  private lifecycleAssignmentFilter(user?: RequestUser): Prisma.AssetAssignmentWhereInput {
+    if (!user || this.canViewAllLifecycles(user)) return {};
+    if (!user.employeeId) return { id: '__no_scope__' };
+    return { OR: [{ employeeId: user.employeeId }, { createdById: user.employeeId }] };
+  }
+
+  private lifecycleMovementFilter(user?: RequestUser): Prisma.AssetMovementWhereInput {
+    if (!user || this.canViewAllLifecycles(user)) return {};
+    if (!user.employeeId) return { id: '__no_scope__' };
+    return { OR: [{ fromEmployeeId: user.employeeId }, { toEmployeeId: user.employeeId }, { createdById: user.employeeId }] };
+  }
+
+  private lifecycleRecordFilter(user?: RequestUser): any {
+    if (!user || this.canViewAllLifecycles(user)) return {};
+    if (!user.employeeId) return { id: '__no_scope__' };
+    return { OR: [{ createdById: user.employeeId }, { asset: this.lifecycleAssetFilter(user) }] };
+  }
+
+  private lifecycleAuditFilter(user?: RequestUser): Prisma.AssetAuditWhereInput {
+    if (!user || this.canViewAllLifecycles(user)) return {};
+    if (!user.employeeId) return { id: '__no_scope__' };
+    return { OR: [{ auditedById: user.employeeId }, { asset: this.lifecycleAssetFilter(user) }] };
   }
 
   private asset(row: any) {
