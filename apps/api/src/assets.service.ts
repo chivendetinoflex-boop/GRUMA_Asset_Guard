@@ -5,8 +5,6 @@ import { RequestUser } from './common/current-user.decorator';
 import { PrismaService } from './prisma/prisma.service';
 
 const managerRoles = ['system_admin', 'ict_admin', 'finance_officer'];
-const oversightRoles = ['system_admin', 'ict_admin', 'SYSTEM_ADMINISTRATOR', 'SUPER_USER'];
-const repairOversightRoles = ['system_admin', 'ict_admin', 'SYSTEM_ADMINISTRATOR'];
 const day = (value?: string | Date | null) => (value ? new Date(value) : null);
 const date = (value?: Date | null) => (value ? value.toISOString().slice(0, 10) : null);
 const decimal = (value: unknown) => {
@@ -49,16 +47,16 @@ export class AssetsService {
     const name = String(input.name ?? '').trim();
     if (!name) throw new BadRequestException('Asset name is required');
     return this.prisma.$transaction(async (tx) => {
+      const custodianId = nullable(input.custodian_id);
       const requestId = nullable(input.request_id);
-      const request = requestId ? await tx.assetRequest.findUnique({ where: { id: requestId } }) : null;
-      if (requestId && !request) throw new BadRequestException('The selected requisition was not found');
-      if (request && request.type !== 'ASSET_REQUISITION') throw new BadRequestException('Only asset requisitions can be fulfilled by asset registration');
-      if (request && ['COMPLETED', 'REJECTED', 'ADMIN_REJECTED'].includes(request.status)) throw new BadRequestException('The selected requisition is already closed');
-      const custodianId = nullable(input.custodian_id) ?? request?.originatorId ?? null;
       const custodian = custodianId
         ? await tx.employee.findFirst({ where: { id: custodianId, isActive: true, deletedAt: null }, include: { user: true } })
         : null;
       if (custodianId && !custodian) throw new BadRequestException('Select an active employee from the organisation');
+      const request = requestId ? await tx.assetRequest.findUnique({ where: { id: requestId } }) : null;
+      if (requestId && !request) throw new BadRequestException('The selected requisition was not found');
+      if (request && request.type !== 'ASSET_REQUISITION') throw new BadRequestException('Only asset requisitions can be fulfilled by asset registration');
+      if (request && ['COMPLETED', 'REJECTED', 'ADMIN_REJECTED'].includes(request.status)) throw new BadRequestException('The selected requisition is already closed');
       const departmentId = nullable(input.department_id) ?? custodian?.departmentId ?? null;
       const locationId = nullable(input.location_id);
       if (request?.departmentId && request.departmentId !== departmentId) throw new BadRequestException('The asset department must match the requisition');
@@ -111,17 +109,17 @@ export class AssetsService {
       if (request) {
         await tx.assetRequest.update({
           where: { id: request.id },
-          data: { assetId: created.id, assetTag, status: 'ALLOCATED' },
+          data: { assetId: created.id, assetTag, status: 'COMPLETED' },
         });
         await tx.requestHistory.create({
           data: {
             requestId: request.id,
             userId: user.employeeId!,
             role: user.roles[0] ?? 'unknown',
-            action: 'allocated_by_asset_registration',
+            action: 'fulfilled_by_asset_registration',
             previousStatus: request.status,
-            newStatus: 'ALLOCATED',
-            comment: `Allocated asset ${assetTag}; awaiting originator acceptance`,
+            newStatus: 'COMPLETED',
+            comment: `Fulfilled by asset ${assetTag}`,
           },
         });
         await this.audit.record(tx, user, {
@@ -129,7 +127,7 @@ export class AssetsService {
           entity: 'asset_request',
           entityId: request.id,
           assetTag,
-          newValue: { status: 'ALLOCATED', asset_id: created.id },
+          newValue: { status: 'COMPLETED', asset_id: created.id },
         });
       }
       await this.audit.record(tx, user, { action: 'created', entity: 'asset', entityId: created.id, assetTag, newValue: { name: created.name, status: created.status, custodian_id: custodianId } });
@@ -169,63 +167,27 @@ export class AssetsService {
     });
   }
 
-  async assignments(user: RequestUser, assetId?: string) {
-    const canOverseeAll = user.roles.some((role) => repairOversightRoles.includes(role));
-    const where = assetId
-      ? canOverseeAll
-        ? { assetId }
-        : { assetId, employeeId: user.employeeId ?? '__none__' }
-      : canOverseeAll
-        ? {}
-        : { employeeId: user.employeeId ?? '__none__' };
+  async assignments(assetId?: string) {
     const rows = await this.prisma.assetAssignment.findMany({
-      where, include: { asset: true, employee: true, department: true }, orderBy: { assignedDate: 'desc' },
+      where: assetId ? { assetId } : {}, include: { asset: true, employee: true, department: true }, orderBy: { assignedDate: 'desc' },
     });
     return rows.map((row) => ({ ...this.snake(row), asset: row.asset && { id: row.asset.id, asset_tag: row.asset.assetTag, name: row.asset.name }, employee: row.employee && { id: row.employee.id, full_name: row.employee.fullName }, department: row.department && { id: row.department.id, name: row.department.name } }));
   }
 
   async assign(assetId: string, input: Record<string, unknown>, user: RequestUser) {
+    const employeeId = nullable(input.employee_id);
+    if (!employeeId) throw new BadRequestException('An employee is required for assignment');
     const existing = await this.prisma.asset.findFirst({ where: { id: assetId, deletedAt: null } });
     if (!existing) throw new NotFoundException('Asset not found');
     return this.prisma.$transaction(async (tx) => {
-      const requestId = nullable(input.request_id);
-      const request = requestId ? await tx.assetRequest.findUnique({ where: { id: requestId } }) : null;
-      if (requestId && !request) throw new BadRequestException('The selected requisition was not found');
-      if (request && request.type !== 'ASSET_REQUISITION') throw new BadRequestException('Only asset requisitions can be linked to an assignment');
-      if (request && ['COMPLETED', 'REJECTED', 'ADMIN_REJECTED'].includes(request.status)) throw new BadRequestException('The selected requisition is already closed');
-      const employeeId = request?.originatorId ?? nullable(input.employee_id);
-      if (!employeeId) throw new BadRequestException('An employee is required for assignment');
       await tx.assetAssignment.updateMany({ where: { assetId, isActive: true }, data: { isActive: false, activeAssetId: null, returnedDate: new Date() } });
       const employee = await tx.employee.findFirst({ where: { id: employeeId, isActive: true, deletedAt: null }, include: { user: true } });
       if (!employee) throw new BadRequestException('Select an active employee from the organisation');
-      if (request?.departmentId && request.departmentId !== (nullable(input.department_id) ?? employee.departmentId)) {
-        throw new BadRequestException('The assignment department must match the requisition');
-      }
       const assignment = await tx.assetAssignment.create({ data: { assetId, employeeId, departmentId: nullable(input.department_id) ?? existing.departmentId, assignedDate: day(input.assigned_date as string) ?? new Date(), expectedReturnDate: day(input.expected_return_date as string), notes: nullable(input.notes), isActive: true, activeAssetId: assetId, acceptanceStatus: AssignmentAcceptanceStatus.PENDING_ACCEPTANCE, createdById: user.employeeId } });
       if (employee.user?.id) {
         await tx.notification.create({ data: { userId: employee.user.id, title: 'Asset assignment pending acceptance', body: `${existing.assetTag} has been assigned to you. Please accept custody of ${existing.name}.`, kind: 'assignment', assetId } });
       }
       await tx.asset.update({ where: { id: assetId }, data: { custodianId: employeeId, departmentId: nullable(input.department_id) ?? existing.departmentId, locationId: nullable(input.location_id) ?? existing.locationId, status: 'assigned' } });
-      if (request) {
-        await tx.assetRequest.update({
-          where: { id: request.id },
-          data: { assetId, assetTag: existing.assetTag, status: 'ALLOCATED' },
-        });
-        await tx.notification.deleteMany({
-          where: { kind: 'approval', body: { contains: request.requestNumber } },
-        });
-        await tx.requestHistory.create({
-          data: {
-            requestId: request.id,
-            userId: user.employeeId!,
-            role: user.roles[0] ?? 'unknown',
-            action: 'allocated_by_assignment',
-            previousStatus: request.status,
-            newStatus: 'ALLOCATED',
-            comment: `Allocated asset ${existing.assetTag}; awaiting originator acceptance`,
-          },
-        });
-      }
       await this.audit.record(tx, user, { action: 'assigned', entity: 'asset_assignment', entityId: assignment.id, assetTag: existing.assetTag, newValue: { employee_id: employeeId } });
       return this.snake(assignment);
     });
@@ -240,28 +202,6 @@ export class AssetsService {
       if (!assignment.isActive || assignment.returnedDate) throw new BadRequestException('This assignment is no longer active');
       if (assignment.acceptanceStatus !== AssignmentAcceptanceStatus.PENDING_ACCEPTANCE) throw new BadRequestException('This assignment has already been processed');
       const accepted = await tx.assetAssignment.update({ where: { id: assignmentId }, data: { acceptanceStatus: AssignmentAcceptanceStatus.ACCEPTED, acceptedAt: new Date(), acceptedById: user.employeeId } });
-      const request = await tx.assetRequest.findFirst({ where: { assetId: assignment.assetId, status: 'ALLOCATED' } });
-      if (request) {
-        await tx.assetRequest.update({ where: { id: request.id }, data: { status: 'COMPLETED' } });
-        await tx.requestHistory.create({
-          data: {
-            requestId: request.id,
-            userId: user.employeeId!,
-            role: user.roles[0] ?? 'employee',
-            action: 'originator_accepted_asset',
-            previousStatus: 'ALLOCATED',
-            newStatus: 'COMPLETED',
-            comment: `Originator accepted asset ${assignment.asset.assetTag}`,
-          },
-        });
-      }
-      await tx.notification.deleteMany({
-        where: {
-          userId: user.id,
-          assetId: assignment.assetId,
-          kind: 'assignment',
-        },
-      });
       await this.audit.record(tx, user, { action: 'assignment_accepted', entity: 'asset_assignment', entityId: assignmentId, assetTag: assignment.asset.assetTag, newValue: { acceptance_status: accepted.acceptanceStatus } });
       return this.snake(accepted);
     });
@@ -277,10 +217,16 @@ export class AssetsService {
       if (assignment.acceptanceStatus !== AssignmentAcceptanceStatus.PENDING_ACCEPTANCE) throw new BadRequestException('This assignment has already been processed');
       const rejected = await tx.assetAssignment.update({
         where: { id: assignmentId },
-        data: { acceptanceStatus: AssignmentAcceptanceStatus.DECLINED, isActive: false, activeAssetId: null, returnedDate: new Date() },
+        data: {
+          acceptanceStatus: AssignmentAcceptanceStatus.DECLINED,
+          acceptedAt: new Date(),
+          acceptedById: user.employeeId,
+          isActive: false,
+          activeAssetId: null,
+          returnedDate: new Date(),
+        },
       });
-      await tx.asset.update({ where: { id: assignment.assetId }, data: { custodianId: null, status: 'available' } });
-      await tx.notification.deleteMany({ where: { userId: user.id, assetId: assignment.assetId, kind: 'assignment' } });
+      await tx.asset.update({ where: { id: assignment.assetId }, data: { status: 'available', custodianId: null } });
       await this.audit.record(tx, user, { action: 'assignment_rejected', entity: 'asset_assignment', entityId: assignmentId, assetTag: assignment.asset.assetTag, newValue: { acceptance_status: rejected.acceptanceStatus } });
       return this.snake(rejected);
     });
@@ -344,16 +290,8 @@ export class AssetsService {
     });
   }
 
-  async repairs(assetId: string | undefined, user: RequestUser) {
-    const canOverseeAll = user.roles.some((role) => oversightRoles.includes(role));
-    const rows = await this.prisma.repair.findMany({
-      where: {
-        ...(assetId ? { assetId } : {}),
-        ...(!canOverseeAll ? { createdById: user.employeeId ?? '__none__' } : {}),
-      },
-      include: { asset: true },
-      orderBy: { reportedDate: 'desc' },
-    });
+  async repairs(assetId?: string) {
+    const rows = await this.prisma.repair.findMany({ where: assetId ? { assetId } : {}, include: { asset: true }, orderBy: { reportedDate: 'desc' } });
     return rows.map((row) => ({ ...this.snake(row), asset: { id: row.asset.id, asset_tag: row.asset.assetTag, name: row.asset.name } }));
   }
 

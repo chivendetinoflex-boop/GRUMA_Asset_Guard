@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { notify } from "@/lib/notifications";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/ui-kit/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -65,11 +65,11 @@ function NewAssetPage() {
       return api.createAsset({ ...form, photo_url: photoUrl });
     },
     onSuccess: async (data) => {
-      notify.success(`${data.asset_tag} registered`);
+      toast.success(`${data.asset_tag} registered`);
       await queryClient.invalidateQueries();
       navigate({ to: "/assets/$assetId", params: { assetId: data.id } });
     },
-    onError: (error: Error) => notify.error(error.message),
+    onError: (error: Error) => toast.error(error.message),
   });
 
   if (!canManage) {

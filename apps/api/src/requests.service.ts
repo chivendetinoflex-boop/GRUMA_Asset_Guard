@@ -11,7 +11,6 @@ import { PrismaService } from "./prisma/prisma.service";
 
 const adminRoles = ["system_admin", "ict_admin", "SYSTEM_ADMINISTRATOR"];
 const superRoles = ["SUPER_USER"];
-const repairOversightRoles = [...adminRoles, ...superRoles];
 const hasAny = (user: RequestUser, roles: string[]) =>
   roles.some((role) => user.roles.includes(role));
 const nullable = (value: unknown) => (value === undefined || value === "" ? null : String(value));
@@ -55,9 +54,6 @@ export class RequestsService {
       if (!originator) throw new BadRequestException("Originator profile is inactive");
       if (type === RequestType.REPAIR && !input.asset_id)
         throw new BadRequestException("Repair requests require an asset");
-      const problemDescription = nullable(input.problem_description);
-      if (type === RequestType.REPAIR && !problemDescription)
-        throw new BadRequestException("Repair requests require a problem description");
       const request = await tx.assetRequest.create({
         data: {
           requestNumber,
@@ -73,7 +69,7 @@ export class RequestsService {
           brandId: nullable(input.brand_id),
           requestedAsset: nullable(input.requested_asset),
           quantity: Math.max(1, Number(input.quantity ?? 1)),
-          problemDescription,
+          problemDescription: nullable(input.problem_description),
           reason: nullable(input.reason),
           businessJustification: nullable(input.business_justification),
           estimatedCost:
@@ -83,21 +79,6 @@ export class RequestsService {
           comments: nullable(input.comments),
         },
       });
-      if (type === RequestType.REPAIR) {
-        await tx.repair.create({
-          data: {
-            assetId: request.assetId!,
-            faultDescription: problemDescription!,
-            reportedDate: request.submittedAt,
-            status: "reported",
-            createdById: originator.id,
-          },
-        });
-        await tx.asset.update({
-          where: { id: request.assetId! },
-          data: { status: "under_repair" },
-        });
-      }
       await this.history(tx, request.id, user, "created", null, request.status, undefined);
       await this.audit.record(tx, user, {
         action: "request_submitted",
@@ -105,16 +86,6 @@ export class RequestsService {
         entityId: request.id,
         newValue: { request_number: request.requestNumber, type: request.type },
       });
-      if (request.type === RequestType.REPAIR) {
-        await this.notifyRoles(
-          tx,
-          repairOversightRoles,
-          "Repair request submitted",
-          `${request.requestNumber} requires repair review and assignment.`,
-          request.assetId,
-          "repair",
-        );
-      }
       return this.detail(request.id, tx);
     });
   }
@@ -123,10 +94,8 @@ export class RequestsService {
     const where = {
       ...(status ? { status } : {}),
       ...(type ? { type } : {}),
-      ...(!hasAny(user, adminRoles)
-        ? hasAny(user, superRoles)
-          ? { OR: [{ type: RequestType.REPAIR }, { originatorId: user.employeeId ?? "__none__" }] }
-          : { originatorId: user.employeeId ?? "__none__" }
+      ...(!hasAny(user, [...adminRoles, ...superRoles])
+        ? { originatorId: user.employeeId ?? "__none__" }
         : {}),
     };
     const rows = await this.prisma.assetRequest.findMany({
@@ -146,7 +115,7 @@ export class RequestsService {
       },
     });
     if (!row) throw new NotFoundException("Request not found");
-    this.assertVisible(row.originatorId, row.type, user);
+    this.assertVisible(row.originatorId, user);
     return this.serialize(row);
   }
 
@@ -154,7 +123,7 @@ export class RequestsService {
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.assetRequest.findUnique({ where: { id } });
       if (!request) throw new NotFoundException("Request not found");
-      this.assertVisible(request.originatorId, request.type, user);
+      this.assertVisible(request.originatorId, user);
       let newStatus: RequestStatus;
       if (action === "resubmit") {
         if (
@@ -186,7 +155,7 @@ export class RequestsService {
       } else if (action === "final-submit") {
         this.requireAdmin(user);
         this.requireNotOwner(request.originatorId, user);
-        this.requireStatus(request.status, [RequestStatus.ADMIN_APPROVED, RequestStatus.RETURNED_TO_ADMIN]);
+        this.requireStatus(request.status, [RequestStatus.ADMIN_APPROVED]);
         newStatus = RequestStatus.PENDING_FINAL_APPROVAL;
       } else if (action === "final-approve") {
         this.requireSuper(user);
@@ -200,33 +169,23 @@ export class RequestsService {
         this.requireSuper(user);
         this.requireStatus(request.status, [RequestStatus.PENDING_FINAL_APPROVAL]);
         newStatus = RequestStatus.RETURNED_TO_ADMIN;
+      } else if (action === "complete") {
+        this.requireSuper(user);
+        this.requireStatus(request.status, [RequestStatus.APPROVED]);
+        newStatus = RequestStatus.COMPLETED;
       } else {
         throw new BadRequestException("Unsupported workflow action");
       }
       const updated = await tx.assetRequest.update({
         where: { id },
-        data: {
-          status: request.type === RequestType.REPAIR && action === "final-approve"
-            ? RequestStatus.COMPLETED
-            : newStatus,
-          comments: comment ?? request.comments,
-        },
+        data: { status: newStatus, comments: comment ?? request.comments },
       });
-      const recordedStatus = request.type === RequestType.REPAIR && action === "final-approve"
-        ? RequestStatus.COMPLETED
-        : newStatus;
-      await this.history(tx, id, user, action, request.status, recordedStatus, comment);
+      await this.history(tx, id, user, action, request.status, newStatus, comment);
       await this.audit.record(tx, user, {
         action: `request_${action}`,
         entity: "asset_request",
         entityId: id,
-        newValue: { status: recordedStatus, comment: comment ?? null },
-      });
-      await tx.notification.deleteMany({
-        where: {
-          kind: "approval",
-          body: { contains: request.requestNumber },
-        },
+        newValue: { status: newStatus, comment: comment ?? null },
       });
       if (newStatus === RequestStatus.UNDER_ADMIN_REVIEW) {
         await this.notifyRoles(tx, adminRoles, "Request pending admin review", `${request.requestNumber} requires assistance approval.`, request.assetId);
@@ -234,73 +193,8 @@ export class RequestsService {
       if (newStatus === RequestStatus.PENDING_FINAL_APPROVAL) {
         await this.notifyRoles(tx, superRoles, "Request pending final approval", `${request.requestNumber} requires final assistance approval.`, request.assetId);
       }
-      if (request.type === RequestType.REPAIR && action === "final-approve") {
-        await this.returnRepairAsset(
-          tx,
-          request.assetId,
-          request.originatorId,
-          user,
-          request.requestNumber,
-          request.problemDescription,
-        );
-      }
       return this.detail(id, tx);
     });
-  }
-
-  private async returnRepairAsset(
-    tx: Prisma.TransactionClient,
-    assetId: string | null,
-    originatorId: string,
-    user: RequestUser,
-    requestNumber: string,
-    problemDescription: string | null,
-  ) {
-    if (!assetId) throw new BadRequestException("Repair request has no linked asset");
-    const originator = await tx.employee.findUnique({ where: { id: originatorId }, include: { user: true } });
-    const asset = await tx.asset.findUnique({ where: { id: assetId } });
-    if (!originator || !asset) throw new NotFoundException("Repair asset or originator not found");
-    const activeAssignment = await tx.assetAssignment.findFirst({
-      where: { assetId, employeeId: originatorId, returnedDate: null, isActive: true },
-    });
-    if (!activeAssignment) {
-      await tx.assetAssignment.updateMany({
-        where: { assetId, returnedDate: null, isActive: true },
-        data: { returnedDate: new Date(), isActive: false, activeAssetId: null, returnedById: user.employeeId },
-      });
-      await tx.assetAssignment.create({
-        data: {
-          assetId,
-          employeeId: originatorId,
-          departmentId: originator.departmentId,
-          acceptanceStatus: "ACCEPTED",
-          acceptedAt: new Date(),
-          acceptedById: originatorId,
-          activeAssetId: assetId,
-          isActive: true,
-          createdById: user.employeeId,
-          notes: `Returned after repair request ${requestNumber}`,
-        },
-      });
-    }
-    if (problemDescription) {
-      await tx.repair.updateMany({
-        where: { assetId, faultDescription: problemDescription, status: { not: "completed" } },
-        data: { status: "completed", completionDate: new Date(), remarks: `Completed for repair request ${requestNumber}` },
-      });
-    }
-    await tx.asset.update({ where: { id: assetId }, data: { custodianId: originatorId, status: "assigned" } });
-    if (originator.user?.id) {
-      await tx.notification.create({
-        data: {
-          userId: originator.user.id,
-          title: "Repair completed - asset returned",
-          body: `${requestNumber} is complete. ${asset.assetTag} has been returned to your custody.`,
-          kind: "repair",
-          assetId,
-        },
-      });
-    }
   }
 
   private async notifyRoles(
@@ -309,7 +203,6 @@ export class RequestsService {
     title: string,
     body: string,
     assetId: string | null,
-    kind = "approval",
   ) {
     const recipients = await tx.userRole.findMany({
       where: {
@@ -320,7 +213,7 @@ export class RequestsService {
     });
     if (recipients.length === 0) return;
     await tx.notification.createMany({
-      data: recipients.map(({ userId }) => ({ userId, title, body, kind, assetId })),
+      data: recipients.map(({ userId }) => ({ userId, title, body, kind: "approval", assetId })),
     });
   }
 
@@ -360,10 +253,6 @@ export class RequestsService {
         department: row.originator.department?.name ?? null,
       },
       asset_tag: row.assetTag,
-      problem_description: row.problemDescription,
-      requested_asset: row.requestedAsset,
-      business_justification: row.businessJustification,
-      comments: row.comments,
       submitted_at: row.submittedAt.toISOString(),
       updated_at: row.updatedAt.toISOString(),
       history: row.history?.map((entry) => ({
@@ -401,12 +290,8 @@ export class RequestsService {
     });
   }
 
-  private assertVisible(originatorId: string, type: RequestType, user: RequestUser) {
-    if (
-      originatorId !== user.employeeId &&
-      !hasAny(user, adminRoles) &&
-      !(type === RequestType.REPAIR && hasAny(user, repairOversightRoles))
-    )
+  private assertVisible(originatorId: string, user: RequestUser) {
+    if (originatorId !== user.employeeId && !hasAny(user, [...adminRoles, ...superRoles]))
       throw new ForbiddenException("Request access is restricted");
   }
   private requireAdmin(user: RequestUser) {
@@ -416,7 +301,7 @@ export class RequestsService {
     if (!hasAny(user, superRoles)) throw new ForbiddenException("Super User approval is required");
   }
   private requireNotOwner(originatorId: string, user: RequestUser) {
-    if (originatorId === user.employeeId && !hasAny(user, adminRoles))
+    if (originatorId === user.employeeId)
       throw new ForbiddenException("Originators cannot approve their own requests");
   }
   private requireStatus(actual: RequestStatus, allowed: RequestStatus[]) {

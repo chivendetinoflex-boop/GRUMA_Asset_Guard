@@ -24,8 +24,6 @@ export type AppRole =
   | "dept_manager"
   | "employee"
   | "auditor";
-export type AssetStatus = Enums<"asset_status">;
-export type AssetCondition = Enums<"asset_condition">;
 
 export const ROLE_LABELS: Record<AppRole, string> = {
   SUPER_USER: "Super User",

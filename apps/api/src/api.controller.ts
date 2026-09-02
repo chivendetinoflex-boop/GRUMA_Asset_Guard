@@ -94,11 +94,8 @@ export class ApiController {
     return this.assets.retire(id, user);
   }
 
-  @Get("assignments") assignments(
-    @CurrentUser() user: RequestUser,
-    @Query("assetId") assetId?: string,
-  ) {
-    return this.assets.assignments(user, assetId);
+  @Get("assignments") assignments(@Query("assetId") assetId?: string) {
+    return this.assets.assignments(assetId);
   }
   @Post("assignments/:id/accept") acceptAssignment(
     @Param("id") id: string,
@@ -154,11 +151,8 @@ export class ApiController {
     return this.assets.addMaintenance(id, body, user);
   }
 
-  @Get("repairs") repairs(
-    @CurrentUser() user: RequestUser,
-    @Query("assetId") assetId?: string,
-  ) {
-    return this.assets.repairs(assetId, user);
+  @Get("repairs") repairs(@Query("assetId") assetId?: string) {
+    return this.assets.repairs(assetId);
   }
   @Roles(...managers)
   @Post("assets/:id/repairs")
