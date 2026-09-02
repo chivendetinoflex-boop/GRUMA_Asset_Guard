@@ -30,6 +30,7 @@ export const api = {
   suppliers: () => http.get<any[]>('/reference/vendors'),
   people: () => http.get<any[]>('/employees'),
   users: () => http.get<any[]>('/users'),
+  updateEmployee: (id: string, payload: Record<string, unknown>) => http.patch<any>(`/employees/${id}`, payload),
   roles: () => http.get<any[]>('/roles/assignments'),
   setRole: (userId: string, role: string) => http.patch<void>(`/users/${userId}/role`, { role }),
   assignments: (assetId?: string) => http.get<AssignmentRow[]>(`/assignments${query({ assetId })}`),
